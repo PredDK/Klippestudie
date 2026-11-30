@@ -4,8 +4,6 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Klippestudie – videoredigering i browseren</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 
 <style>
 :root{--bg:#0e0f13;--panel:#16171d;--panel2:#1d1e26;--panel3:#262833;--line:#2a2c37;--txt:#e9eaf0;--mut:#8e91a3;--acc:#7c5cff;--acc2:#9f88ff;--vid:#2f3c9e;--ov:#b4530a;--ovi:#a3195b;--aud:#0b7458}
@@ -55,7 +53,7 @@ input[type=range]{width:100%;accent-color:var(--acc)}
 .fcats{display:flex;flex-wrap:wrap;gap:3px;padding:6px;border-bottom:1px solid #343746}.fcats button{font-size:10.5px;padding:2px 7px;border-radius:20px;background:transparent}.fcats button.on{background:var(--acc);border-color:var(--acc)}
 .fsearch{border:none!important;border-bottom:1px solid #343746!important;border-radius:0!important}
 .flist{max-height:190px;overflow:auto;padding:4px}.flist button{display:block;width:100%;text-align:left;background:transparent;border:1px solid transparent;font-size:17px;padding:4px 8px;overflow:hidden;text-overflow:ellipsis}.flist button:hover{background:var(--panel3)}.flist button.on{border-color:var(--acc);background:#7c5cff22}
-#snapB.on{background:#7c5cff33;border-color:var(--acc)}
+#snapB.on,#loopB.on{background:#7c5cff33;border-color:var(--acc)}
 .snapl{position:absolute;top:0;bottom:0;width:0;border-left:2px dashed #ffd400;z-index:7;pointer-events:none}
 .tab{flex:1;background:transparent;border:none;border-bottom:2px solid transparent;border-radius:0;padding:8px;color:var(--mut);font-weight:600}
 .tab.on{color:var(--txt);border-color:var(--acc)}
@@ -202,6 +200,9 @@ kbd{background:var(--panel3);border:1px solid #3a3d4d;border-bottom-width:2px;bo
       <p class="mut small" style="margin-top:0">Effekter lægges ind som lag ved afspilningshovedet. De påvirker alt, der ligger under dem.</p>
       <div class="sech">Effekter</div><div id="fxGrid" class="egrid fx"></div>
       <div class="sech">Overgange mellem klip</div><p class="mut small" style="margin:0 0 8px">Del først videoen i klip (S). Overgangen lægges hen over klip-skiftet.</p><div id="transGrid"></div>
+      <div class="sech">Sømløst loop (Shorts og Reels)</div><p class="mut small" style="margin:0 0 8px">Slutningen glider blødt over i starten, så man ikke kan se, hvor videoen begynder forfra.</p>
+      <div class="field"><label for="loopFSel">Overgangens længde</label><select id="loopFSel"><option value="0.5">0,5 sek (hurtig)</option><option value="1" selected>1 sek</option><option value="1.5">1,5 sek</option><option value="2">2 sek (blød)</option></select></div>
+      <div class="btnrow"><button class="pri" id="loopMakeB">↻ Lav sømløst loop</button></div>
     </div>
     <div class="tabp hidden" id="tab-sound">
       <div class="sech">Musik – laves til dig, fri til brug</div>
@@ -235,7 +236,7 @@ kbd{background:var(--panel3);border:1px solid #3a3d4d;border-bottom-width:2px;bo
       <button id="addTextB" title="Tilføj tekst">T + Tekst</button>
       <span class="sep"></span>
       <button id="prevEB" title="Forrige klip-kant (↑)">⇤</button><button id="frmPB" title="Ét billede tilbage (←)">◂</button><button id="frmNB" title="Ét billede frem (→)">▸</button><button id="nextEB" title="Næste klip-kant (↓)">⇥</button>
-      <button id="snapB" class="on" title="Snap: kanter og afspilningshoved hænger fast i hinanden">🧲 Snap</button>
+      <button id="snapB" class="on" title="Snap: kanter og afspilningshoved hænger fast i hinanden">🧲 Snap</button><button id="loopB" title="Gentag afspilning (L) – start forfra ved slutningen, så du kan se om loopet er sømløst">↻ Gentag</button>
       <div class="grow"></div>
       <span class="mut small">Zoom</span><input type="range" id="zoom" min="15" max="240" value="70" style="width:140px">
     </div>
@@ -306,7 +307,12 @@ const FONT_DEFS=[
  ['Roboto Mono','wght@400;700','mono'],['JetBrains Mono','wght@400;700','mono'],['Space Mono','wght@400;700','mono']];
 const FONTS=FONT_DEFS.map(f=>f[0]);
 const FONT_CATS=[['all','Alle'],['sans','Sans'],['display','Display'],['serif','Serif'],['hand','Håndskrift'],['mono','Mono']];
-FONT_DEFS.forEach(([n,ax])=>{const l=document.createElement('link');l.rel='stylesheet';l.href=`https://fonts.googleapis.com/css2?family=${n.replace(/ /g,'+')}${ax?':'+ax:''}&display=swap`;document.head.append(l);});
+/* Skrifttyper hentes først fra Google Fonts, når de bruges – og aldrig, hvis det er slået fra */
+let gFontsOn=true;try{gFontsOn=localStorage.getItem('ks-gfonts')!=='0';}catch(e){}
+const fontCSS={};
+function loadFontCSS(n){if(!gFontsOn)return Promise.resolve();if(fontCSS[n])return fontCSS[n];const d=FONT_DEFS.find(f=>f[0]===n);if(!d)return Promise.resolve();
+  fontCSS[n]=new Promise(res=>{const l=document.createElement('link');l.rel='stylesheet';l.href=`https://fonts.googleapis.com/css2?family=${n.replace(/ /g,'+')}${d[1]?':'+d[1]:''}&display=swap`;l.onload=l.onerror=()=>res();document.head.append(l);});return fontCSS[n];}
+function loadPresetFonts(){if(!gFontsOn)return;TEXT_PRESETS.forEach(p=>loadFontCSS(p.p.font));}
 const FILTERS={none:'',bw:'grayscale(1) contrast(1.1)',sepia:'sepia(0.75)',warm:'sepia(0.25) saturate(1.3)',cool:'saturate(1.05) hue-rotate(-10deg) brightness(1.03)',vivid:'saturate(1.6) contrast(1.1)',matte:'contrast(0.85) brightness(1.08) saturate(0.85)',drama:'contrast(1.35) saturate(0.85) brightness(0.92)',vintage:'sepia(0.35) contrast(0.9) saturate(1.2) brightness(1.05)'};
 const FILTER_NAMES=[['none','Ingen'],['vivid','Livlig'],['warm','Varm'],['cool','Kølig'],['matte','Mat'],['drama','Drama'],['vintage','Vintage'],['sepia','Sepia'],['bw','Sort/hvid']];
 const ANIM_IN=[['none','Ingen'],['fade','Fade ind'],['pop','Pop'],['slide','Glid op'],['zoom','Zoom ind'],['flyL','Flyv ind fra venstre'],['flyR','Flyv ind fra højre'],['flyT','Flyv ind fra toppen'],['flyB','Flyv ind fra bunden'],['drop','Fald ned med bounce'],['stomp','Stomp (stor → normal)'],['spin','Rotér ind'],['blur','Sløret ind'],['typewriter','Skrivemaskine'],['words','Ord for ord']];
@@ -428,8 +434,8 @@ function ovSrc(o){if(FAST)return FAST.get('o:'+o.id)||null;const r=getOvRT(o);re
 function addText(preset){const D=totalDur();const o=Object.assign({},TEXT_DEF,preset?preset.p:{},{id:uid(),start:T>=D-0.1?0:T,dur:3});S.overlays.push(o);commit();selectItem('overlay',o.id,true);}
 function sanitize(){
   S.clips=S.clips.filter(c=>media[c.mediaId]);S.audios=S.audios.filter(a=>media[a.mediaId]);S.overlays=S.overlays.filter(o=>(o.kind!=='image'&&o.kind!=='video')||media[o.mediaId]);
-  for(const c of S.clips){const m=media[c.mediaId];if(c.vx===undefined){c.vx=0;c.vy=0;c.vs=1;}c.vs=clamp(+c.vs||1,0.1,8);if(c.type==='video'){c.speed=c.speed||1;c.in=clamp(+c.in||0,0,Math.max(0,m.duration-0.1));c.out=clamp(+c.out||0,c.in+0.1,m.duration);}else c.dur=Math.max(0.2,+c.dur||3);c.fadeIn=Math.max(0,+c.fadeIn||0);c.fadeOut=Math.max(0,+c.fadeOut||0);}
-  for(const o of S.overlays){if(o.kind==='fx'){o.intensity=o.intensity??0.5;}if(o.kind==='text'){o.ls=+o.ls||0;o.lineH=+o.lineH||1.15;}o.start=Math.max(0,+o.start||0);o.dur=Math.max(0.2,+o.dur||1);if(o.kind==='video'){const m=media[o.mediaId];o.in=clamp(+o.in||0,0,Math.max(0,m.duration-0.2));o.dur=clamp(o.dur,0.2,Math.max(0.2,m.duration-o.in));o.volume=clamp(+o.volume||0,0,2);}}
+  for(const c of S.clips){const m=media[c.mediaId];if(c.vx===undefined){c.vx=0;c.vy=0;c.vs=1;}c.vs=clamp(+c.vs||1,0.1,8);if(c.type==='video'){c.speed=c.speed||1;c.in=clamp(+c.in||0,0,Math.max(0,m.duration-0.1));c.out=clamp(+c.out||0,c.in+0.1,m.duration);}else c.dur=Math.max(0.2,+c.dur||3);c.fadeIn=Math.max(0,+c.fadeIn||0);c.fadeOut=Math.max(0,+c.fadeOut||0);c.aFadeIn=Math.max(0,+c.aFadeIn||0);c.aFadeOut=Math.max(0,+c.aFadeOut||0);}
+  for(const o of S.overlays){if(o.kind==='fx'){o.intensity=o.intensity??0.5;}if(o.kind==='text'){o.ls=+o.ls||0;o.lineH=+o.lineH||1.15;}o.start=Math.max(0,+o.start||0);o.dur=Math.max(0.2,+o.dur||1);if(o.kind==='video'){const m=media[o.mediaId];o.in=clamp(+o.in||0,0,Math.max(0,m.duration-0.2));o.dur=clamp(o.dur,0.2,Math.max(0.2,m.duration-o.in));o.volume=clamp(+o.volume||0,0,2);o.aFadeIn=Math.max(0,+o.aFadeIn||0);o.aFadeOut=Math.max(0,+o.aFadeOut||0);}}
   for(const a of S.audios){const m=media[a.mediaId];a.in=clamp(+a.in||0,0,Math.max(0,m.duration-0.1));a.out=clamp(+a.out||0,a.in+0.1,m.duration);a.start=Math.max(0,+a.start||0);}
 }
 function commit(){sanitize();const s=ser();if(s!==lastSnap){hist.push(lastSnap);if(hist.length>150)hist.shift();fut=[];lastSnap=s;}refreshAll();}
@@ -440,8 +446,8 @@ function splitAt(){
   layout();let it=getSel(),kind=sel&&sel.kind;
   const inR=(k,o)=>k==='clip'?T>o._start+0.05&&T<o._start+o._len-0.05:k==='overlay'?T>o.start+0.05&&T<o.start+o.dur-0.05:T>o.start+0.05&&T<o.start+(o.out-o.in)-0.05;
   if(!it||!inR(kind,it)){const c=clipAt(T);if(!c||!inR('clip',c))return toast('Placér afspilningshovedet inde i et klip for at dele');it=c;kind='clip';}
-  if(kind==='clip'){const c=it,lt=T-c._start,n=Object.assign({},c,{id:uid(),fadeIn:0});if(c.type==='video'){const s=c.in+lt*c.speed;c.out=s;n.in=s;}else{n.dur=c.dur-lt;c.dur=lt;}c.fadeOut=0;S.clips.splice(S.clips.indexOf(c)+1,0,n);}
-  else if(kind==='overlay'){const o=it,lt=T-o.start,n=Object.assign({},o,{id:uid(),start:T,dur:o.dur-lt,anim:'none'});if(o.kind==='video')n.in=o.in+lt;o.dur=lt;o.animOut='none';S.overlays.splice(S.overlays.indexOf(o)+1,0,n);}
+  if(kind==='clip'){const c=it,lt=T-c._start,n=Object.assign({},c,{id:uid(),fadeIn:0,aFadeIn:0});if(c.type==='video'){const s=c.in+lt*c.speed;c.out=s;n.in=s;}else{n.dur=c.dur-lt;c.dur=lt;}c.fadeOut=0;c.aFadeOut=0;S.clips.splice(S.clips.indexOf(c)+1,0,n);}
+  else if(kind==='overlay'){const o=it,lt=T-o.start,n=Object.assign({},o,{id:uid(),start:T,dur:o.dur-lt,anim:'none'});if(o.kind==='video'){n.in=o.in+lt;n.aFadeIn=0;o.aFadeOut=0;}o.dur=lt;o.animOut='none';S.overlays.splice(S.overlays.indexOf(o)+1,0,n);}
   else{const a=it,lt=T-a.start,n=Object.assign({},a,{id:uid(),start:T,in:a.in+lt,fadeIn:0});a.out=a.in+lt;a.fadeOut=0;S.audios.push(n);}
   commit();toast('Delt ✂');
 }
@@ -520,7 +526,7 @@ function animState(o,lt,H){let a=1,s=1,dx=0,dy=0,fx=0,fy=0,rot=0,blur=0,chars=In
   return{a,s,dx,dy,fx,fy,rot,blur,chars,words};}
 const fontReq=new Set();
 function fontStr(o,fs){return `${o.italic?'italic ':''}${o.weight} ${fs.toFixed(1)}px "${o.font}", sans-serif`;}
-function ensureFont(o){const k=`${o.italic?'italic ':''}${o.weight} 40px "${o.font}"`;if(fontReq.has(k))return;fontReq.add(k);document.fonts.load(k).then(()=>requestDraw()).catch(()=>{});}
+function ensureFont(o){const k=`${o.italic?'italic ':''}${o.weight} 40px "${o.font}"`;if(fontReq.has(k))return;fontReq.add(k);loadFontCSS(o.font).then(()=>document.fonts.load(k)).then(()=>requestDraw()).catch(()=>{});}
 function textGeom(o,W,H){const fs=o.size*Math.min(W,H)/1080*o.scale;ctx.font=fontStr(o,fs);ctx.letterSpacing=((o.ls||0)*fs/100).toFixed(2)+'px';const txt=o.upper?o.text.toUpperCase():o.text;const lines=txt.split('\n');const ws=lines.map(l=>ctx.measureText(l).width);ctx.letterSpacing='0px';const lh=fs*o.lineH;const padX=o.bgOn?fs*0.38:0,padY=o.bgOn?fs*0.2:0;return{fs,lines,lh,padX,padY,w:Math.max(fs*0.5,...ws)+padX*2,h:lines.length*lh+padY*2};}
 function setGeo(o,cx,cy,w,h){o._g={cx,cy,w,h,rot:(o.rotation||0)*Math.PI/180};o._box={x:cx-w/2,y:cy-h/2,w,h};}
 function beginOv(o,an){const g=o._g,W=canvas.width,H=canvas.height;let tx=g.cx+(an.dx||0),ty=g.cy+(an.dy||0);const m=Math.max(g.w,g.h)*0.6*(an.s||1);
@@ -538,11 +544,13 @@ function drawText(o,an,W,H){ensureFont(o);const g=textGeom(o,W,H);setGeo(o,o.x*W
     if(o.stroke>0){ctx.lineWidth=o.stroke*g.fs/50;ctx.strokeStyle=o.strokeColor;ctx.strokeText(s,x0,y);if(o.shadow!=='hard')noShadow();}
     ctx.fillStyle=fill;ctx.fillText(s,x0,y);if(o.shadow==='glow')ctx.fillText(s,x0,y);noShadow();});
   ctx.restore();}
-function drawImgOv(o,an,W,H){const m=media[o.mediaId];if(!m)return;const w=o.scale*W,h=w*m.h/m.w;setGeo(o,o.x*W,o.y*H,w,h);const src=o.kind==='video'?ovSrc(o):m.el;beginOv(o,an);
+function drawImgOv(o,an,W,H){const m=media[o.mediaId];if(!m)return;const w=o.scale*W,h=w*m.h/m.w;setGeo(o,o.x*W,o.y*H,w,h);const src=o.kind==='video'?ovSrc(o):m.el;
+  if(o.loopSeam&&src&&S.bgMode==='blur'){const g=o._g;if(g.cx-g.w/2>0.5||g.cy-g.h/2>0.5||g.cx+g.w/2<W-0.5||g.cy+g.h/2<H-0.5){ctx.save();ctx.globalAlpha=clamp(o.opacity*an.a,0,1);drawBlurBg(src,m.w,m.h,W,H);ctx.restore();}}
+  beginOv(o,an);
   if(o.flipX||o.flipY)ctx.scale(o.flipX?-1:1,o.flipY?-1:1);
   const r=Math.min(w,h)/2*(o.radius||0)/50;const path=()=>{ctx.beginPath();if(o.mask==='circle')ctx.ellipse(0,0,w/2,h/2,0,0,7);else ctx.roundRect(-w/2,-h/2,w,h,r);};
   if(o.shadow&&o.shadow!=='none'){ctx.save();shadowOf(o.shadow,o.borderColor||'#fff',Math.min(w,h)*0.4);path();ctx.fillStyle='#000';ctx.fill();ctx.restore();}
-  const bf=ctx.filter;ctx.save();path();ctx.clip();const f=FILTERS[o.preset]||'';if(f)ctx.filter=(bf&&bf!=='none'?bf+' ':'')+f;if(src)ctx.drawImage(src,-w/2,-h/2,w,h);else{ctx.fillStyle='#000';ctx.fillRect(-w/2,-h/2,w,h);}ctx.restore();
+  const bf=ctx.filter;ctx.save();path();ctx.clip();let f=FILTERS[o.preset]||'';if(o.kind==='video'&&o.brightness!==undefined){f=filterStr(o);if(f==='none')f='';}if(f)ctx.filter=(bf&&bf!=='none'?bf+' ':'')+f;if(src)ctx.drawImage(src,-w/2,-h/2,w,h);else{ctx.fillStyle='#000';ctx.fillRect(-w/2,-h/2,w,h);}ctx.restore();
   if(o.border>0){path();ctx.lineWidth=o.border*Math.min(W,H)/400;ctx.strokeStyle=o.borderColor||'#fff';ctx.stroke();}
   ctx.restore();}
 function polyPath(c,pts){c.moveTo(pts[0][0],pts[0][1]);for(let i=1;i<pts.length;i++)c.lineTo(pts[i][0],pts[i][1]);c.closePath();}
@@ -587,6 +595,38 @@ function draw(t){const W=canvas.width,H=canvas.height;shownClip=null;ctx.setTran
   drawGhost();}
 let drawQ=false;function requestDraw(){if(drawQ||playing)return;drawQ=true;requestAnimationFrame(()=>{drawQ=false;if(!playing)draw(T);});}
 
+/* ---------------- sømløst loop ----------------
+   Videoens første sekunder lægges som et lag oven på slutningen og toner blødt ind.
+   Starten klippes tilsvarende af, så sidste billede glider direkte over i første. */
+let loopF=1;
+function makeSeamlessLoop(F){F=+F||1;if(playing)pause();
+  if(S.overlays.some(o=>o.loopSeam))return toast('Videoen har allerede et sømløst loop – fortryd (Ctrl+Z) eller slet loop-laget først');
+  if(!S.clips.length)return toast('Læg en video på tidslinjen først');
+  const c=S.clips[0];if(c.type!=='video')return toast('Det første klip skal være en video');
+  if(c.speed!==1)return toast('Det første klip skal køre med normal hastighed');
+  let D=layout();if(clipLen(c)<F+0.5)return toast('Det første klip er for kort til en overgang på '+sec(F));
+  if(D<2*F+0.5)return toast('Videoen er for kort til en overgang på '+sec(F));
+  const m=media[c.mediaId],W=canvas.width,H=canvas.height,g=clipGeom(c,W,H,c.zoomFx==='out'?1.18:1);
+  const srcIn=c.in;c.in+=F;c.fadeIn=0;c.aFadeIn=0;
+  const last=S.clips[S.clips.length-1];last.fadeOut=0;if(!c.muted)last.aFadeOut=F;
+  /* alt andet rykkes F sekunder frem, så det passer med den nye start */
+  S.overlays=S.overlays.filter(o=>{o.start-=F;if(o.start<0){const cut=-o.start;if(o.dur-cut<0.2)return false;if(o.kind==='video')o.in+=cut;o.dur-=cut;o.start=0;o.anim='none';}return true;});
+  S.audios=S.audios.filter(a=>{a.start-=F;if(a.start<0){const cut=-a.start;if(a.out-a.in-cut<0.1)return false;a.in+=cut;a.start=0;a.fadeIn=0;}return true;});
+  D=layout();
+  const o={id:uid(),kind:'video',loopSeam:true,mediaId:c.mediaId,in:srcIn,volume:c.volume,muted:c.muted,aFadeIn:c.muted?0:F,aFadeOut:0,
+    x:(g.x+g.w/2)/W,y:(g.y+g.h/2)/H,scale:g.w/W,opacity:1,radius:0,rotation:0,flipX:false,flipY:false,border:0,borderColor:'#ffffff',shadow:'none',mask:'none',
+    preset:c.preset,brightness:c.brightness,contrast:c.contrast,saturation:c.saturation,blur:c.blur,
+    start:Math.max(0,D-F),dur:F,anim:'fade',animDur:F,animOut:'none',animOutDur:0.5,loop:'none'};
+  S.overlays.unshift(o);commit();loopPlay=true;updLoopB();
+  toast('Sømløst loop lavet ↻ – tryk afspil og se overgangen. Fortryd med Ctrl+Z');
+  T=Math.max(0,D-F-1.5);renderPlayhead(true);seekPreview();}
+function loopSection(p){H4(p,'Sømløst loop');const n=document.createElement('p');n.className='mut small';n.style.margin='0 0 8px';
+  n.textContent='Shorts og Reels starter forfra af sig selv. Her glider slutningen blødt over i starten, så man ikke kan se, hvor videoen begynder igen. Folk ser den tit flere gange, og det giver mere seertid.';p.append(n);
+  const has=S.overlays.some(o=>o.loopSeam);
+  if(has){const d=document.createElement('div');d.className='note';d.textContent='✓ Videoen har et sømløst loop. Brug ↻ Gentag og afspil for at se det.';p.append(d);return;}
+  const s=document.createElement('select');for(const[v,t]of[[0.5,'0,5 sek (hurtig)'],[1,'1 sek'],[1.5,'1,5 sek'],[2,'2 sek (blød)']]){const op=document.createElement('option');op.value=v;op.textContent=t;s.append(op);}s.value=String(loopF);s.onchange=()=>{loopF=+s.value;$('#loopFSel').value=s.value;};
+  p.append(fld('Overgangens længde',s),btns(['↻ Lav sømløst loop',()=>makeSeamlessLoop(loopF),'pri']));}
+
 /* preview seeking while paused */
 let skBusy=false,skWant=null,skEl=null;
 function seekPreview(){const vEnd=layout();let c=clipAt(T),tt=T;if(!c&&S.clips.length&&T>=vEnd-1e-6){c=S.clips[S.clips.length-1];tt=vEnd-0.03;}
@@ -597,7 +637,8 @@ function seekPreview(){const vEnd=layout();let c=clipAt(T),tt=T;if(!c&&S.clips.l
 function doSeek(){const v=skEl,w=skWant;skWant=null;skBusy=true;let done=false;const fin=()=>{if(done)return;done=true;skBusy=false;requestDraw();if(skWant!=null)doSeek();};v.addEventListener('seeked',fin,{once:true});setTimeout(fin,700);v.currentTime=w;}
 
 /* ---------------- playback ---------------- */
-let raf=0,lastNow=0;
+let raf=0,lastNow=0,loopPlay=false;
+function updLoopB(){const b=$('#loopB');if(b)b.classList.toggle('on',loopPlay);}
 function stopAllMedia(){for(const id in media){const m=media[id];if(m.type==='video'){if(!m.el.paused)m.el.pause();setGain(m.gain,0);}}for(const k of[audRT,ovRT])for(const id in k){const r=k[id];if(!r.el.paused)r.el.pause();setGain(r.gain,0);}}
 function play(){if(playing)return;ensureAC();const D=totalDur();if(D<=0){toast('Tilføj noget til tidslinjen først');return;}if(T>=D-0.03)T=0;playing=true;lastNow=performance.now();updPlay();raf=requestAnimationFrame(loop);}
 function pause(){previewStop=null;playing=false;cancelAnimationFrame(raf);stopAllMedia();updPlay();renderPlayhead();seekPreview();}
@@ -609,7 +650,7 @@ function syncMedia(dt){
   if(av){const v=av,desired=c.in+(T-c._start)*c.speed;v.playbackRate=c.speed;
     if(v.paused||v.seeking||v.readyState<3){if(!v.seeking&&Math.abs(v.currentTime-desired)>0.12)v.currentTime=desired;if(v.paused&&!v.seeking)v.play().catch(()=>{});}
     else{const vt=c._start+(v.currentTime-c.in)/c.speed;if(Math.abs(vt-T)>0.6)v.currentTime=desired;else nT=Math.max(T,vt);if(v.currentTime>=c.out-0.025||v.ended)nT=c._start+c._len+1e-4;}
-    const lt=nT-c._start;let g=c.muted?0:c.volume;if(c.fadeIn>0)g*=clamp(lt/c.fadeIn,0,1);if(c.fadeOut>0)g*=clamp((c._len-lt)/c.fadeOut,0,1);setGain(media[c.mediaId].gain,g);
+    const lt=nT-c._start,afi=Math.max(c.fadeIn,c.aFadeIn||0),afo=Math.max(c.fadeOut,c.aFadeOut||0);let g=c.muted?0:c.volume;if(afi>0)g*=clamp(lt/afi,0,1);if(afo>0)g*=clamp((c._len-lt)/afo,0,1);setGain(media[c.mediaId].gain,g);
   }else nT=T+dt;
   if(c){const n=S.clips[S.clips.indexOf(c)+1];if(n&&n.type==='video'){const nv=media[n.mediaId].el;if(nv!==av&&c._start+c._len-nT<0.8&&nv.paused&&!nv.seeking&&Math.abs(nv.currentTime-n.in)>0.05)nv.currentTime=n.in;}}
   const live=new Set();
@@ -620,13 +661,13 @@ function syncMedia(dt){
   for(const id in audRT)if(!live.has(id)&&!audRT[id].el.paused){audRT[id].el.pause();setGain(audRT[id].gain,0);}
   const liveO=new Set();
   for(const o of S.overlays){if(o.kind!=='video'||!media[o.mediaId])continue;const r=getOvRT(o),el=r.el;liveO.add(o.id);
-    if(!o.hidden&&nT>=o.start&&nT<o.start+o.dur){const want=o.in+(nT-o.start);if(el.paused){if(!el.seeking){if(Math.abs(el.currentTime-want)>0.1)el.currentTime=want;el.play().catch(()=>{});}}else if(!el.seeking&&Math.abs(el.currentTime-want)>0.3)el.currentTime=want;setGain(r.gain,o.muted?0:o.volume);}
+    if(!o.hidden&&nT>=o.start&&nT<o.start+o.dur){const want=o.in+(nT-o.start);if(el.paused){if(!el.seeking){if(Math.abs(el.currentTime-want)>0.1)el.currentTime=want;el.play().catch(()=>{});}}else if(!el.seeking&&Math.abs(el.currentTime-want)>0.3)el.currentTime=want;const olt=nT-o.start;let og=o.muted?0:o.volume;if(o.aFadeIn>0)og*=clamp(olt/o.aFadeIn,0,1);if(o.aFadeOut>0)og*=clamp((o.dur-olt)/o.aFadeOut,0,1);setGain(r.gain,og);}
     else{if(!el.paused)el.pause();setGain(r.gain,0);}}
   for(const id in ovRT)if(!liveO.has(id)){const r=ovRT[id];if(!r.el.paused)r.el.pause();setGain(r.gain,0);}
   return nT;}
 function loop(now){if(!playing)return;const dt=clamp((now-lastNow)/1000,0,0.1);lastNow=now;T=syncMedia(dt);const D=totalDur();
   if(previewStop!==null&&!exporting&&T>=previewStop){previewStop=null;pause();return;}
-  if(T>=D){T=D;if(exporting){draw(T);finishExport();return;}pause();return;}
+  if(T>=D){if(loopPlay&&!exporting&&D>0.3){T=0;syncMedia(0);draw(T);renderPlayhead(true);raf=requestAnimationFrame(loop);return;}T=D;if(exporting){draw(T);finishExport();return;}pause();return;}
   draw(T);renderPlayhead(true);if(exporting)expProgress(T/D);raf=requestAnimationFrame(loop);}
 function seekTo(t){if(playing)pause();T=clamp(t,0,totalDur());renderPlayhead(true);seekPreview();}
 
@@ -866,9 +907,10 @@ function renderLayers(){const L=$('#layerList');if(!L)return;layout();let h='';
   L.innerHTML=h||'<div class="empty">Ingen lag endnu</div>';}
 let fontCat='all',fontQ='';
 function fontPicker(o){const box=document.createElement('div');box.className='fontbox';const cats=document.createElement('div');cats.className='fcats';const q=document.createElement('input');q.type='text';q.className='fsearch';q.placeholder='Søg blandt '+FONTS.length+' skrifttyper…';q.value=fontQ;const list=document.createElement('div');list.className='flist';
-  const fill=()=>{list.innerHTML='';FONT_DEFS.filter(f=>(fontCat==='all'||f[2]===fontCat)&&f[0].toLowerCase().includes(fontQ.toLowerCase())).forEach(f=>{const b=document.createElement('button');b.textContent=f[0];b.style.fontFamily=`"${f[0]}"`;if(o.font===f[0])b.className='on';b.onclick=()=>{o.font=f[0];if(!f[1]||!f[1].includes(String(o.weight)))o.weight=f[1]&&f[1].includes('700')&&o.weight>=700?700:400;commit();};list.append(b);});const on=list.querySelector('.on');if(on)setTimeout(()=>on.scrollIntoView({block:'nearest'}),0);};
+  let io=null;if(gFontsOn&&window.IntersectionObserver)io=new IntersectionObserver(es=>{for(const e of es)if(e.isIntersecting){loadFontCSS(e.target.dataset.f);io.unobserve(e.target);}},{root:list});
+  const fill=()=>{list.innerHTML='';FONT_DEFS.filter(f=>(fontCat==='all'||f[2]===fontCat)&&f[0].toLowerCase().includes(fontQ.toLowerCase())).forEach(f=>{const b=document.createElement('button');b.textContent=f[0];b.style.fontFamily=`"${f[0]}"`;b.dataset.f=f[0];if(io)io.observe(b);if(o.font===f[0])b.className='on';b.onclick=()=>{o.font=f[0];if(!f[1]||!f[1].includes(String(o.weight)))o.weight=f[1]&&f[1].includes('700')&&o.weight>=700?700:400;commit();};list.append(b);});const on=list.querySelector('.on');if(on)setTimeout(()=>on.scrollIntoView({block:'nearest'}),0);};
   FONT_CATS.forEach(([k,n])=>{const b=document.createElement('button');b.textContent=n;if(k===fontCat)b.className='on';b.onclick=()=>{fontCat=k;cats.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));fill();};cats.append(b);});
-  q.oninput=()=>{fontQ=q.value;fill();};box.append(cats,q,list);fill();return fld('Skrifttype – '+o.font,box);}
+  q.oninput=()=>{fontQ=q.value;fill();};box.append(cats,q,list);fill();loadFontCSS(o.font);const f=fld('Skrifttype – '+o.font,box);if(!gFontsOn){const n=document.createElement('div');n.className='mut small';n.style.marginTop='4px';n.textContent='Google-skrifttyper er slået fra, så teksten bruger computerens egen skrift. Slå dem til under Projekt.';f.append(n);}return f;}
 function renderProps(){renderLayers();const p=$('#props');const key=sel?sel.kind+sel.id:'';const sc=key===lastSelKey?p.scrollTop:0;lastSelKey=key;p.innerHTML='';const it=getSel();
   if(!it)projectProps(p);else if(sel.kind==='clip')clipProps(p,it);else if(sel.kind==='overlay')(it.kind==='text'?textProps:it.kind==='shape'?shapeProps:it.kind==='fx'?fxProps:it.kind==='video'?vidOvProps:imgProps)(p,it);else audioProps(p,it);p.scrollTop=sc;}
 function head(p,t,sub){const h=document.createElement('h3');h.textContent=t;p.append(h);if(sub){const s=document.createElement('div');s.className='sub';s.textContent=sub;p.append(s);}}
@@ -878,13 +920,16 @@ function projectProps(p){const D=totalDur();head(p,'Projekt',`${S.clips.length} 
   const fi=document.createElement('div');fi.className='mut small';fi.style.margin='-2px 0 8px';fi.textContent=`Eksporteres som ${F.w}×${F.h} i 1080p (højere i eksport).`;p.append(fi);
   if(S.clips.length)p.append(btns(['⤢ Tilpas lærred til første video',()=>{S.format='video';commit();}]));
   H4(p,'Baggrund');p.append(sel_(S,'bgMode','Når billedet ikke fylder hele formatet',[['blur','Sløret udgave af videoen'],['color','Ensfarvet']]),col(S,'bg','Baggrundsfarve'));
+  if(S.clips.length)loopSection(p);
   H4(p,'Lyd');p.append(btns(['🔇 Slå al original lyd fra',()=>{S.clips.forEach(c=>c.muted=true);commit();toast('Original lyd slået fra på alle klip');}],['🔊 Slå til igen',()=>{S.clips.forEach(c=>c.muted=false);commit();}]));
   const n=document.createElement('p');n.className='mut small';n.innerHTML='Skift lydspor: upload musik og klik <b>⇄ Erstat lyd</b> i Medier.';p.append(n);
-  H4(p,'Genveje');const k=document.createElement('div');k.className='keys';k.innerHTML='<kbd>Mellemrum</kbd> afspil/pause<br><kbd>S</kbd> del ved afspilningshoved<br><kbd>Q</kbd> / <kbd>W</kbd> klip start / slut til afspilningshoved<br><kbd>Delete</kbd> slet valgt<br><kbd>Ctrl</kbd>+<kbd>D</kbd> dupliker<br><kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Y</kbd> fortryd / gentag<br><kbd>←</kbd> <kbd>→</kbd> ét billede (<kbd>Shift</kbd>: 1 sek)<br><kbd>↑</kbd> <kbd>↓</kbd> hop til forrige/næste klip-kant<br>Hold <kbd>Shift</kbd> når du roterer for fri vinkel<br><kbd>Ctrl</kbd>+scroll zoom i tidslinjen<br><kbd>Esc</kbd> fravælg';p.append(k);}
+  H4(p,'Genveje');const k=document.createElement('div');k.className='keys';k.innerHTML='<kbd>Mellemrum</kbd> afspil/pause<br><kbd>S</kbd> del ved afspilningshoved<br><kbd>Q</kbd> / <kbd>W</kbd> klip start / slut til afspilningshoved<br><kbd>Delete</kbd> slet valgt<br><kbd>Ctrl</kbd>+<kbd>D</kbd> dupliker<br><kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Y</kbd> fortryd / gentag<br><kbd>←</kbd> <kbd>→</kbd> ét billede (<kbd>Shift</kbd>: 1 sek)<br><kbd>↑</kbd> <kbd>↓</kbd> hop til forrige/næste klip-kant<br>Hold <kbd>Shift</kbd> når du roterer for fri vinkel<br><kbd>Ctrl</kbd>+scroll zoom i tidslinjen<br><kbd>L</kbd> gentag afspilning til/fra<br><kbd>Esc</kbd> fravælg';p.append(k);
+  H4(p,'Privatliv');const gd=document.createElement('div');gd.className='field';const gl=document.createElement('label');gl.className='chk';const gi=document.createElement('input');gi.type='checkbox';gi.checked=gFontsOn;gl.append(gi,document.createTextNode(' Hent skrifttyper fra Google Fonts'));gd.append(gl);p.append(gd);gi.onchange=()=>{gFontsOn=gi.checked;try{localStorage.setItem('ks-gfonts',gFontsOn?'1':'0');}catch(e){}if(gFontsOn){fontReq.clear();requestDraw();}toast(gFontsOn?'Google-skrifttyper slået til':'Slået fra – genindlæs siden for at fjerne allerede hentede skrifttyper');};
+  const pn=document.createElement('p');pn.className='mut small';pn.textContent='Dine videoer forlader aldrig computeren. Skrifttyperne hentes kun fra Google, når en tekst bruger dem – og slet ikke, hvis du slår det fra. Så bruges computerens egen skrift.';p.append(pn);}
 function clipProps(p,c){const m=media[c.mediaId];head(p,c.type==='video'?'Videoklip':'Billedklip',m.name);
   if(c.type==='video'){H4(p,'Klip & hastighed');p.append(two(num(c,'in','Start i kilden (s)'),num(c,'out','Slut i kilden (s)')));const i=document.createElement('div');i.className='mut small';i.style.margin='-4px 0 8px';i.textContent=`Original længde ${fmt(m.duration)} · på tidslinjen ${fmt(clipLen(c))}. Træk i kanterne på tidslinjen for at trimme.`;p.append(i);
     p.append(btns(['⇤ Klip start til her (Q)',()=>trimToPlayhead('start')],['Klip slut til her (W) ⇥',()=>trimToPlayhead('end')]));const i2=document.createElement('div');i2.className='mut small';i2.style.margin='0 0 10px';i2.textContent='Tip: afspil eller brug ← → til det præcise sted, og tryk Q eller W.';p.append(i2);
-    p.append(sel_(c,'speed','Hastighed',[[0.25,'0,25× (slowmotion)'],[0.5,'0,5×'],[0.75,'0,75×'],[1,'1× normal'],[1.25,'1,25×'],[1.5,'1,5×'],[2,'2×'],[3,'3×'],[4,'4×']]));}
+    p.append(sel_(c,'speed','Hastighed',[[0.25,'0,25× (slowmotion)'],[0.5,'0,5×'],[0.75,'0,75×'],[1,'1× normal'],[1.25,'1,25×'],[1.5,'1,5×'],[2,'2×'],[3,'3×'],[4,'4×']]));if(c===S.clips[0])loopSection(p);}
   else{H4(p,'Varighed');p.append(num(c,'dur','Varighed (sekunder)'));}
   H4(p,'Placering & udsnit');p.append(btns(['⤢ Tilpas lærredet til denne video',()=>{S.format='custom';S.cw=m.w;S.ch=m.h;Object.assign(c,{fit:'contain',vs:1,vx:0,vy:0});commit();toast(`Lærredet er nu ${m.w}×${m.h}`);}]));const hint=document.createElement('div');hint.className='note';hint.style.marginBottom='10px';hint.innerHTML='<b>Træk i videoen</b> i billedet for at vælge hvilken del der vises. <b>Scroll</b> eller træk i et hjørne for at zoome. Den svage del udenfor rammen bliver ikke vist.';p.append(hint);
   p.append(btns(['⛶ Udfyld',()=>{Object.assign(c,{fit:'cover',vs:1,vx:0,vy:0});commit();}],['▣ Vis hele',()=>{Object.assign(c,{fit:'contain',vs:1,vx:0,vy:0});commit();}],['✛ Centrér',()=>{c.vx=0;c.vy=0;commit();}]));
@@ -895,7 +940,7 @@ function clipProps(p,c){const m=media[c.mediaId];head(p,c.type==='video'?'Videok
   H4(p,'Filter & farver');p.append(sel_(c,'preset','Filter',FILTER_NAMES),rng(c,'brightness','Lysstyrke',40,160,1,v=>v+'%'),rng(c,'contrast','Kontrast',40,160,1,v=>v+'%'),rng(c,'saturation','Mætning',0,200,1,v=>v+'%'),rng(c,'blur','Sløring',0,20,0.5,v=>v));
   p.append(btns(['Nulstil farver',()=>{Object.assign(c,{preset:'none',brightness:100,contrast:100,saturation:100,blur:0});commit();}]));
   H4(p,'Overgange');p.append(rng(c,'fadeIn','Fade ind fra sort',0,3,0.1,sec),rng(c,'fadeOut','Fade ud til sort',0,3,0.1,sec));
-  if(c.type==='video'){H4(p,'Lyd');p.append(chk(c,'muted',' Slå klippets originale lyd fra'),rng(c,'volume','Lydstyrke',0,2,0.01,pct),btns(['♪ Udtræk lyd til eget spor',()=>detachAudio(c)]));}
+  if(c.type==='video'){H4(p,'Lyd');p.append(chk(c,'muted',' Slå klippets originale lyd fra'),rng(c,'volume','Lydstyrke',0,2,0.01,pct),two(rng(c,'aFadeIn','Lyd fade ind',0,5,0.1,sec),rng(c,'aFadeOut','Lyd fade ud',0,5,0.1,sec)),btns(['♪ Udtræk lyd til eget spor',()=>detachAudio(c)]));}
   H4(p,'Handlinger');p.append(btns(['◀ Flyt',()=>moveClip(c,-1)],['Flyt ▶',()=>moveClip(c,1)]),btns(['✂ Del',splitAt],['⧉ Dupliker',duplicate],['🗑 Slet',del,'danger']));}
 function textProps(p,o){head(p,'Tekst');
   const ta=document.createElement('textarea');ta.value=o.text;liveCommit(ta,()=>{o.text=ta.value;});p.append(fld('Tekst (Enter = ny linje)',ta));
@@ -924,11 +969,11 @@ function shapeProps(p,o){head(p,'Figur',SHAPE_NAMES.find(x=>x[0]===o.shape)?.[1]
   H4(p,'Effekt');p.append(sel_(o,'shadow','Skygge',[['none','Ingen'],['soft','Blød skygge'],['hard','Hård skygge'],['glow','Glød']]),rng(o,'opacity','Synlighed',0,1,0.01,pct));
   H4(p,'Placering');p.append(pos9(o),rng(o,'rotation','Rotation',-180,180,1,v=>v+'°'));
   animTiming(p,o);}
-function vidOvProps(p,o){const m=media[o.mediaId];head(p,'Video-lag (oven på)',m.name);
+function vidOvProps(p,o){const m=media[o.mediaId];head(p,o.loopSeam?'Loop-overgang':'Video-lag (oven på)',m.name);if(o.loopSeam){const n=document.createElement('div');n.className='note';n.style.marginBottom='10px';n.textContent='Dette lag får slutningen til at glide over i starten. Slet det, hvis du vil fjerne loopet (husk så at rette klippets start).';p.append(n);}
   H4(p,'Størrelse & form');p.append(rng(o,'scale','Størrelse',0.05,2.5,0.01,pct),sel_(o,'mask','Form',[['none','Original'],['circle','Cirkel / oval']]));if(o.mask!=='circle')p.append(rng(o,'radius','Runde hjørner',0,50,1,v=>v));
   p.append(btns(['⛶ Fyld billedet',()=>{const W=canvas.width,H=canvas.height;Object.assign(o,{scale:Math.max(1,(H/W)*(m.w/m.h)),x:0.5,y:0.5,rotation:0,radius:0,mask:'none'});commit();}],['◲ Lille i hjørnet',()=>{Object.assign(o,{scale:0.42,x:0.7,y:0.76,radius:8});commit();}]));
   p.append(two(chk(o,'flipX',' Spejl vandret'),chk(o,'flipY',' Spejl lodret')));
-  H4(p,'Lyd');p.append(chk(o,'muted',' Slå lagets lyd fra'),rng(o,'volume','Lydstyrke',0,2,0.01,pct));
+  H4(p,'Lyd');p.append(chk(o,'muted',' Slå lagets lyd fra'),rng(o,'volume','Lydstyrke',0,2,0.01,pct),two(rng(o,'aFadeIn','Lyd fade ind',0,5,0.1,sec),rng(o,'aFadeOut','Lyd fade ud',0,5,0.1,sec)));
   H4(p,'Klip');p.append(num(o,'in','Start i kilden (s)'));const i=document.createElement('div');i.className='mut small';i.style.margin='-4px 0 8px';i.textContent=`Original længde ${fmt(m.duration)}. Træk i kanterne på tidslinjen for at trimme.`;p.append(i);
   H4(p,'Udseende');p.append(rng(o,'opacity','Synlighed',0,1,0.01,pct),sel_(o,'preset','Filter',FILTER_NAMES),rng(o,'border','Kant',0,30,0.5,v=>v),col(o,'borderColor','Kantfarve'),sel_(o,'shadow','Skygge',[['none','Ingen'],['soft','Blød'],['hard','Hård'],['glow','Glød']]));
   H4(p,'Placering');p.append(pos9(o),rng(o,'rotation','Rotation',-180,180,1,v=>v+'°'));animTiming(p,o);}
@@ -974,7 +1019,7 @@ function renderTimeline(){const sc=$('#tlScroll'),inner=$('#tlInner');layout();c
     h+=`<div class="item clip${isSel('clip',c.id)?' sel':''}" data-kind="clip" data-id="${c.id}" style="${st}"><div class="h l" data-h="l"></div>${bd.length?`<span class="badge">${bd.join(' ')}</span>`:''}<span class="lbl">${esc(m.name)} · ${fmt(c._len)}</span><div class="h r" data-h="r"></div></div>`;}
   h+=tip;
   if(drag&&drag.moved&&drag.mode==='move'&&drag.kind==='clip'){const r=reorderIdx();h+=`<div class="ins" style="left:${r.x*pps}px;top:${G.vidY-4}px;height:${VIDH+8}px"></div>`;}
-  for(const o of S.overlays){const st=`left:${o.start*pps}px;width:${Math.max(3,o.dur*pps)}px;top:${G.ovY(o._lane)}px;height:${OVH}px`;const lbl=o.kind==='fx'?'✦ '+FX_NAME(o.fx):o.kind==='text'?'T  '+esc(o.text.replace(/\n/g,' ')):o.kind==='shape'?'◆ '+(SHAPE_NAMES.find(x=>x[0]===o.shape)||[0,'Figur'])[1]:(o.kind==='video'?'▶ ':'🖼 ')+esc(media[o.mediaId].name);
+  for(const o of S.overlays){const st=`left:${o.start*pps}px;width:${Math.max(3,o.dur*pps)}px;top:${G.ovY(o._lane)}px;height:${OVH}px`;const lbl=o.kind==='fx'?'✦ '+FX_NAME(o.fx):o.kind==='text'?'T  '+esc(o.text.replace(/\n/g,' ')):o.kind==='shape'?'◆ '+(SHAPE_NAMES.find(x=>x[0]===o.shape)||[0,'Figur'])[1]:(o.loopSeam?'↻ Loop-overgang':(o.kind==='video'?'▶ ':'🖼 ')+esc(media[o.mediaId].name));
     h+=`<div class="item ${o.kind==='text'?'ovt':o.kind==='shape'?'ovs':o.kind==='fx'?'ovf':o.kind==='video'?'ovv':'ovi'}${isSel('overlay',o.id)?' sel':''}" data-kind="overlay" data-id="${o.id}" style="${st}"><div class="h l" data-h="l"></div><span class="lbl">${lbl}</span><div class="h r" data-h="r"></div></div>`;}
   for(const a of S.audios){const m=media[a.mediaId];const len=a.out-a.in;let st=`left:${a.start*pps}px;width:${Math.max(3,len*pps)}px;top:${G.auY(a._lane)}px;height:${AUH}px;`;if(m.wave)st+=`background-image:url(${m.wave});background-size:${m.duration*pps}px 100%;background-position:${-a.in*pps}px 0;`;
     h+=`<div class="item au${isSel('audio',a.id)?' sel':''}" data-kind="audio" data-id="${a.id}" style="${st}"><div class="h l" data-h="l"></div><span class="lbl">♪ ${esc(m.name)}${a.volume!==1?' · '+pct(a.volume):''}</span><div class="h r" data-h="r"></div></div>`;}
@@ -1202,9 +1247,9 @@ async function mixAudio(D){const oc=new OfflineAudioContext(2,Math.max(1,Math.ce
   const add=async(m,start,off,len,vol,fi,fo,rate)=>{if(!(vol>0)||!(len>0)||start>=D)return;const ab=await dec(m);if(!ab)return;const s=oc.createBufferSource();s.buffer=ab;s.playbackRate.value=rate||1;const g=oc.createGain();const tl=len/(rate||1),e=start+tl;fi=Math.min(fi||0,tl);fo=Math.min(fo||0,tl);
     g.gain.setValueAtTime(fi>0?0:vol,start);if(fi>0)g.gain.linearRampToValueAtTime(vol,start+fi);if(fo>0){const fs=Math.max(start+fi,e-fo);g.gain.setValueAtTime(vol,fs);g.gain.linearRampToValueAtTime(0,e);}
     s.connect(g);g.connect(oc.destination);s.start(start,off,len);};
-  layout();for(const c of S.clips)if(c.type==='video'&&!c.muted)await add(media[c.mediaId],c._start,c.in,c.out-c.in,c.volume,c.fadeIn,c.fadeOut,c.speed);
+  layout();for(const c of S.clips)if(c.type==='video'&&!c.muted)await add(media[c.mediaId],c._start,c.in,c.out-c.in,c.volume,Math.max(c.fadeIn,c.aFadeIn||0),Math.max(c.fadeOut,c.aFadeOut||0),c.speed);
   for(const a of S.audios)await add(media[a.mediaId],a.start,a.in,a.out-a.in,a.volume,a.fadeIn,a.fadeOut,1);
-  for(const o of S.overlays)if(o.kind==='video'&&!o.hidden&&!o.muted)await add(media[o.mediaId],o.start,o.in,o.dur,o.volume,0,0,1);
+  for(const o of S.overlays)if(o.kind==='video'&&!o.hidden&&!o.muted)await add(media[o.mediaId],o.start,o.in,o.dur,o.volume,o.aFadeIn||0,o.aFadeOut||0,1);
   return await oc.startRendering();}
 /* ---- kan projektet eksporteres hurtigt? ---- */
 function usedVideos(){const ids=new Set();for(const c of S.clips)if(c.type==='video')ids.add(c.mediaId);for(const o of S.overlays)if(o.kind==='video'&&!o.hidden)ids.add(o.mediaId);return[...ids].map(id=>media[id]).filter(Boolean);}
@@ -1268,10 +1313,12 @@ $('#playB').onclick=()=>playing?pause():play();
 $('#splitB').onclick=splitAt;$('#dupB').onclick=()=>sel?duplicate():toast('Vælg noget på tidslinjen først');$('#delB').onclick=()=>sel?del():toast('Vælg noget på tidslinjen først');
 $('#addTextB').onclick=()=>addText(TEXT_PRESETS[0]);
 $('#prevEB').onclick=()=>jumpEdit(-1);$('#nextEB').onclick=()=>jumpEdit(1);$('#frmPB').onclick=()=>seekTo(Math.round(T*30-1)/30);$('#frmNB').onclick=()=>seekTo(Math.round(T*30+1)/30);
+$('#loopFSel').onchange=e=>{loopF=+e.target.value;};$('#loopMakeB').onclick=()=>makeSeamlessLoop(loopF);
+$('#loopB').onclick=()=>{loopPlay=!loopPlay;updLoopB();toast(loopPlay?'Gentag afspilning slået til ↻':'Gentag afspilning slået fra');};
 $('#snapB').onclick=()=>{snapOn=!snapOn;$('#snapB').classList.toggle('on',snapOn);toast(snapOn?'Snap slået til':'Snap slået fra');};
 $('#fileIn').onchange=e=>{importFiles([...e.target.files]);e.target.value='';};
 $('#emptyUp').onclick=()=>$('#fileIn').click();
-document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('on',x===t));document.querySelectorAll('.tabp').forEach(p=>p.classList.toggle('hidden',p.id!=='tab-'+t.dataset.tab));});
+document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{if(t.dataset.tab==='text')loadPresetFonts();document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('on',x===t));document.querySelectorAll('.tabp').forEach(p=>p.classList.toggle('hidden',p.id!=='tab-'+t.dataset.tab));});
 let dragDepth=0;
 window.addEventListener('dragenter',e=>{if(e.dataTransfer&&[...e.dataTransfer.types].includes('Files')){dragDepth++;$('#drop').classList.remove('hidden');}});
 window.addEventListener('dragleave',()=>{dragDepth=Math.max(0,dragDepth-1);if(!dragDepth)$('#drop').classList.add('hidden');});
@@ -1286,13 +1333,13 @@ document.addEventListener('keydown',e=>{if(exporting)return;const tg=e.target;if
   else if(!ctrl&&(k==='s'||k==='S')){splitAt();}
   else if(!ctrl&&(k==='q'||k==='Q')){trimToPlayhead('start');}
   else if(!ctrl&&(k==='w'||k==='W')){trimToPlayhead('end');}
+  else if(!ctrl&&(k==='l'||k==='L')){$('#loopB').click();}
   else if(k==='ArrowLeft'||k==='ArrowRight'){e.preventDefault();if(e.shiftKey)seekTo(T+(k==='ArrowLeft'?-1:1));else seekTo(Math.round(T*30+(k==='ArrowLeft'?-1:1))/30);}
   else if(k==='ArrowUp'||k==='ArrowDown'){e.preventDefault();jumpEdit(k==='ArrowUp'?-1:1);}
   else if(k==='Home')seekTo(0);else if(k==='End')seekTo(totalDur());
   else if(k==='Escape'){sel=null;renderProps();renderTimeline();requestDraw();}});
 window.addEventListener('resize',()=>{fitCanvas();renderTimeline();requestDraw();});
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&exporting&&expMode==='classic')toast('Eksporten kræver at fanen er synlig!');});
-['Inter','Montserrat','Bebas Neue','Playfair Display','Pacifico','Permanent Marker','Poppins','Oswald','Bangers','Lobster'].forEach(f=>document.fonts.load(`700 40px "${f}"`).then(requestDraw).catch(()=>{}));
 $('#stageInner').prepend(ghost);$('#stageInner').append(selc);renderPresets();renderElements();renderFxTab();renderSoundTab();renderImgOv();renderLibrary();curFmt=null;refreshAll();
 savedSnap=ser();
 let newArm=0;$('#newB').onclick=()=>{const b=$('#newB');if(!b.classList.contains('arm')){b.classList.add('arm');b.textContent='Slet alt? Klik igen';newArm=setTimeout(()=>{b.classList.remove('arm');b.textContent='Nyt projekt';},3500);return;}clearTimeout(newArm);b.classList.remove('arm');b.textContent='Nyt projekt';newProject();};

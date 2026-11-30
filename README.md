@@ -2,7 +2,7 @@
 
 Klippestudie er en videoeditor, der kører i browseren. Du skal ikke installere noget. Den er lavet til at redigere videoer til TikTok, Reels, Shorts, YouTube og andre sociale medier.
 
-Hele programmet ligger i én fil, `index.html`. Videoerne bliver behandlet lokalt på din egen computer, så intet bliver uploadet nogen steder hen.
+Hele programmet ligger i én fil, `index.html`. Videoerne bliver behandlet lokalt på din egen computer, så intet bliver uploadet nogen steder hen. Siden kontakter heller ikke Google, når den åbner. Skrifttyper hentes først fra Google Fonts, når en tekst bruger dem, og du kan slå det helt fra under **Projekt → Privatliv**.
 
 ## Sådan bruger du den
 
@@ -21,8 +21,9 @@ Du kan også lægge den på GitHub Pages. Gå til **Settings → Pages**, og væ
 - **Tekst:** 59 Google-skrifttyper og 14 færdige stilarter. Du kan bruge kontur, skygge, glød, baggrundsboks, farveovergang og bogstavafstand.
 - **Elementer:** 16 figurer, blandt andet en statuslinje, der vokser mens videoen spiller. Der er også hurtige elementer som navneskilt og abonnér-knap, 36 emoji-stickers og billeder eller logoer som overlay.
 - **Animationer:** lag kan flyve ind og ud fra alle sider. Der er også pop, bounce, stomp, rotation, sløring, skrivemaskine og ord for ord, samt gentagne bevægelser som puls, svæv og vrik.
+- **Sømløst loop:** ét klik får slutningen til at glide blødt over i starten, så et Short eller Reel looper uden synligt hop. Findes under **Effekter** og på det første klip. Knappen **↻ Gentag** (L) afspiller forhåndsvisningen i ring, så du kan se overgangen.
 - **Effekter:** 18 effekter, fx zoom-punch, rystelse, glitch, VHS, filmkorn og lyslæk, og 6 overgange mellem klip.
-- **Lyd:** du kan udskifte lydsporet og trække lyden ud af et videoklip. Der er 7 musikstile og 20 lydeffekter, som laves i browseren og er fri til brug.
+- **Lyd:** du kan udskifte lydsporet og trække lyden ud af et videoklip. Videoklip og video-lag kan fade lyden ind og ud uden at billedet fader. Der er 7 musikstile og 20 lydeffekter, som laves i browseren og er fri til brug.
 - **Filtre og farver:** filtre, lysstyrke, kontrast og mætning, fade ind og ud samt sløret baggrund.
 - **Video oven på video:** en video kan lægges som et lag oven på en anden (billede-i-billede) med egen lyd, trim, form, kant og animation.
 - **Sikre zoner:** hjælpelinjer for TikTok, Reels og Shorts viser, hvor platformen dækker billedet. Målene er omtrentlige.
@@ -36,6 +37,7 @@ Du kan også lægge den på GitHub Pages. Gå til **Settings → Pages**, og væ
 | Mellemrum | Afspil / pause |
 | S | Del ved afspilningshovedet |
 | Q / W | Klip start / slut til afspilningshovedet |
+| L | Gentag afspilning til/fra |
 | ← / → | Ét billede frem eller tilbage (Shift: 1 sek) |
 | ↑ / ↓ | Forrige / næste klip-kant |
 | Ctrl+Z / Ctrl+Y | Fortryd / gentag |
