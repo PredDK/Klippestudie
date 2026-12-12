@@ -153,6 +153,11 @@ kbd{background:var(--panel3);border:1px solid #3a3d4d;border-bottom-width:2px;bo
 #drop{position:fixed;inset:0;background:#7c5cff33;border:3px dashed var(--acc);display:grid;place-items:center;font-size:22px;font-weight:700;z-index:50;pointer-events:none}
 #toast{position:fixed;left:50%;bottom:320px;transform:translateX(-50%) translateY(20px);background:#262833;border:1px solid #3a3d4d;padding:9px 16px;border-radius:10px;opacity:0;transition:.25s;pointer-events:none;z-index:60;box-shadow:0 8px 30px #0008}
 #toast.on{opacity:1;transform:translateX(-50%)}
+#toast.err{background:#7f1d1d;border-color:#ef4444;cursor:pointer;max-width:80vw;font-weight:600;bottom:auto;top:64px}
+#toast.err.on{pointer-events:auto}
+#errB{position:fixed;right:14px;bottom:310px;z-index:61;background:#7f1d1d;border-color:#ef4444;font-weight:600}
+#errModal{position:fixed;inset:0;background:#000b;display:grid;place-items:center;z-index:90}
+#errTxt{width:100%;height:260px;font:12px/1.4 'Roboto Mono',monospace;white-space:pre;resize:vertical}
 #restore{position:fixed;inset:0;background:#000c;display:grid;place-items:center;z-index:70}
 #saveInfo{color:#6ee7b7;min-width:62px;text-align:right}#saveInfo.err{color:#fbbf24}#newB.arm{background:#7f1d1d;border-color:#991b1b}
 .ovv{background:#1d4ed8}
@@ -247,6 +252,13 @@ kbd{background:var(--panel3);border:1px solid #3a3d4d;border-bottom-width:2px;bo
 <div id="restore" class="hidden"><div class="card" style="width:340px;text-align:center"><h3>Henter dit projekt…</h3><div class="mut small" id="restoreTxt"></div></div></div>
 <div id="drop" class="hidden">Slip filerne for at importere</div>
 <div id="toast"></div>
+<button id="errB" class="hidden" title="Vis fejl, der er sket – så du kan kopiere dem">⚠ Fejllog</button>
+<div id="errModal" class="hidden"><div class="card" style="width:640px">
+  <h3>Fejllog</h3>
+  <p class="mut small">Her står de fejl, der er sket. Klik <b>Kopiér</b> og indsæt teksten i chatten med Claude, så kan fejlen findes.</p>
+  <textarea id="errTxt" readonly></textarea>
+  <div class="row"><button id="errClear">Ryd</button><button id="errClose">Luk</button><button class="pri" id="errCopy">Kopiér</button></div>
+</div></div>
 <div id="hiddenMedia" style="position:fixed;left:-10000px;top:0;width:2px;height:2px;overflow:hidden;opacity:0;pointer-events:none"></div>
 
 <div id="modal" class="hidden"><div class="card">
@@ -265,6 +277,12 @@ kbd{background:var(--panel3);border:1px solid #3a3d4d;border-bottom-width:2px;bo
     <div class="mut small" id="expTxt">0%</div>
     <p class="note warn" id="expRunNote" style="margin-top:12px"></p>
     <div class="row"><button id="expCancel">Afbryd</button></div>
+  </div>
+  <div id="expFail" class="hidden">
+    <h3>Eksporten mislykkedes</h3>
+    <p class="note warn" id="expFailTxt"></p>
+    <p class="mut small">Prøv igen med <b>720p</b>, eller kopiér fejlloggen og send den til Claude.</p>
+    <div class="row"><button id="expFailClose">Luk</button><button id="expFailLog">Vis fejllog</button><button class="pri" id="expFailRetry">Prøv igen</button></div>
   </div>
   <div id="expDone" class="hidden">
     <h3>Din video er klar 🎉</h3>
@@ -366,7 +384,16 @@ function arrOf(k){return k==='clip'?S.clips:k==='overlay'?S.overlays:S.audios;}
 function findItem(k,id){return arrOf(k).find(x=>x.id===id);}
 function getSel(){return sel?findItem(sel.kind,sel.id):null;}
 function hexA(h,a){const n=parseInt(h.slice(1),16);return `rgba(${n>>16&255},${n>>8&255},${n&255},${a})`;}
-let toastT=0;function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(toastT);toastT=setTimeout(()=>t.classList.remove('on'),2600);}
+const ERRLOG=[];
+const ERR_RE=/kunne ikke|lykkedes ikke|understøtte|kræver|fejl|mislyk/i;
+function errText(e){if(!e)return'ukendt fejl';if(typeof e==='string')return e;const p=[];if(e.name&&e.name!=='Error')p.push(e.name);if(e.code!==undefined&&typeof e.code!=='number')p.push(String(e.code));if(e.message)p.push(e.message);let t=p.join(': ')||String(e);if(e.stack)t+='\n'+String(e.stack).split('\n').slice(1,4).join('\n');return t;}
+function logErr(where,e){const msg=errText(e);ERRLOG.push(`[${new Date().toLocaleTimeString('da-DK')}] ${where}: ${msg}`);if(ERRLOG.length>60)ERRLOG.shift();const b=$('#errB');if(b){b.textContent=`⚠ Fejllog (${ERRLOG.length})`;b.classList.remove('hidden');}console.warn(where,e);}
+let toastT=0;function toast(m,err){const t=$('#toast');err=err||ERR_RE.test(m);t.textContent=m+(err?'  ✕':'');t.classList.toggle('err',!!err);t.classList.add('on');clearTimeout(toastT);if(err)logErr('Besked',m);toastT=setTimeout(()=>t.classList.remove('on'),err?15000:2600);}
+function diagInfo(){const F=FMT();const ua=navigator.userAgent;const vids=Object.values(media).filter(m=>m.type==='video').map(m=>`${m.name} (${m.w}×${m.h}, ${fmt(m.duration)}, ${(m.file.size/1048576).toFixed(1)} MB${m._trk?', '+m._trk.codec:m._trk===null?', kan ikke læses billede for billede':''})`);
+  return [`Browser: ${ua}`,`Visning: ${inFrame?'indlejret (fx i Claude)':'egen side'} · gem-funktion: ${DL?'ja':'nej'}`,`Format: ${F.w}×${F.h} · længde ${fmt(totalDur())} · klip ${S.clips.length} · lag ${S.overlays.length} · lydspor ${S.audios.length}`,`WebCodecs: ${window.VideoEncoder?'ja':'nej'} · MediaRecorder: ${window.MediaRecorder?'ja':'nej'}`,...(lastFastInfo?[`Sidste hurtige eksport: ${JSON.stringify(lastFastInfo)}`]:[]),...vids.map(v=>'Video: '+v)].join('\n');}
+function showErrLog(){const txt=(ERRLOG.length?ERRLOG.join('\n\n'):'Ingen fejl registreret endnu.')+'\n\n— Teknisk info —\n'+diagInfo();$('#errTxt').value=txt;$('#errModal').classList.remove('hidden');}
+window.addEventListener('error',e=>logErr('Programfejl',e.error||e.message));
+window.addEventListener('unhandledrejection',e=>logErr('Programfejl',e.reason));
 
 /* ---------------- import ---------------- */
 function typeOf(f){if(f.type.startsWith('video'))return'video';if(f.type.startsWith('image'))return'image';if(f.type.startsWith('audio'))return'audio';const e=(f.name.split('.').pop()||'').toLowerCase();if(['mp4','mov','webm','mkv','m4v'].includes(e))return'video';if(['mp3','wav','m4a','aac','ogg','flac'].includes(e))return'audio';if(['png','jpg','jpeg','gif','webp'].includes(e))return'image';return null;}
@@ -1108,10 +1135,11 @@ function refreshAll(){{const F=FMT(),key=F.w+'x'+F.h;if(curFmt!==key){curFmt=key
   renderTimeline();renderProps();if(!playing)seekPreview();}
 
 /* ---------------- export ---------------- */
-let rec=null,recChunks=[],recMime='',expCancelled=false,lastBlob=null,lastExt='mp4',DL=null;
+let recFailed=null,rec=null,recChunks=[],recMime='',expCancelled=false,lastBlob=null,lastExt='mp4',DL=null;
 (async()=>{for(let i=0;i<60&&!(window.claude&&window.claude.use);i++)await new Promise(r=>setTimeout(r,100));try{if(window.claude&&window.claude.use)DL=await window.claude.use('downloads');}catch(e){DL=null;}})();
 function pickMime(q){const c=[...(q>1?['video/mp4;codecs=avc1.640033,mp4a.40.2','video/mp4;codecs=avc1.640032,mp4a.40.2']:[]),'video/mp4;codecs=avc1.640028,mp4a.40.2','video/mp4;codecs=avc1.4D4028,mp4a.40.2','video/mp4;codecs=avc1.42E01E,mp4a.40.2','video/mp4;codecs=avc1,mp4a','video/mp4','video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm'];for(const m of c)if(window.MediaRecorder&&MediaRecorder.isTypeSupported(m))return m;return'';}
-function showExp(w){['expSetup','expRun','expDone'].forEach(id=>$('#'+id).classList.toggle('hidden',id!=='exp'+w[0].toUpperCase()+w.slice(1)));$('#modal').classList.remove('hidden');$('#modal').classList.toggle('running',w==='run');}
+function showExp(w){['expSetup','expRun','expDone','expFail'].forEach(id=>$('#'+id).classList.toggle('hidden',id!=='exp'+w[0].toUpperCase()+w.slice(1)));$('#modal').classList.remove('hidden');$('#modal').classList.toggle('running',w==='run');}
+function expFailed(where,e){logErr(where,e);exporting=false;FAST=null;try{setRes(PREVIEW_RES);}catch(x){}T=0;$('#expFailTxt').textContent=`${where}: ${errText(e).split('\n')[0]}`;showExp('fail');refreshAll();}
 function hideModal(){$('#modal').classList.add('hidden');}
 const QUAL=[[2,'4K Ultra HD'],[1.3333,'2K / 1440p'],[1,'Full HD 1080p'],[0.6667,'720p (lille fil)']];
 function srcShort(){let mx=0;for(const c of S.clips){const m=media[c.mediaId];if(m)mx=Math.max(mx,Math.min(m.w,m.h));}return mx;}
@@ -1123,27 +1151,32 @@ $('#exportB').onclick=()=>{if(playing)pause();if(totalDur()<=0)return toast('Til
   const sh=srcShort();const def=sh>=2000?2:sh>=1400?1.3333:1;
   $('#expQ').innerHTML=QUAL.map(([q,n])=>`<option value="${q}"${q===def?' selected':''}>${n} – ${Math.round(F.w*q/2)*2}×${Math.round(F.h*q/2)*2}</option>`).join('');updQNote();showExp('setup');
   $('#expMethod').textContent='Tjekker om hurtig eksport kan bruges…';$('#expClassicL').classList.add('hidden');$('#expClassic').checked=false;
-  const fp=fastP=fastCheck().catch(()=>({ok:false,why:'filerne ikke kunne læses'}));fp.then(r=>{if(fp!==fastP)return;if(r.ok){$('#expMethod').innerHTML='⚡ <b>Hurtig eksport</b> bruges. Videoen regnes ud billede for billede i stedet for at blive optaget, mens den afspilles.';$('#expClassicL').classList.remove('hidden');}else $('#expMethod').textContent=`Den klassiske eksport i realtid bruges, fordi ${r.why}. Den tager lige så lang tid som videoen, og fanen skal være åben og synlig imens.`;});};
-$('#expClose1').onclick=hideModal;$('#expClose2').onclick=()=>{hideModal();$('#expVideo').pause();};
+  const fp=fastP=fastCheck().catch(e=>{logErr('Tjek af hurtig eksport',e);return{ok:false,why:'filerne ikke kunne læses'};});fp.then(r=>{if(fp!==fastP)return;if(r.ok){$('#expMethod').innerHTML='⚡ <b>Hurtig eksport</b> bruges. Videoen regnes ud billede for billede i stedet for at blive optaget, mens den afspilles.';$('#expClassicL').classList.remove('hidden');}else $('#expMethod').textContent=`Den klassiske eksport i realtid bruges, fordi ${r.why}. Den tager lige så lang tid som videoen, og fanen skal være åben og synlig imens.`;});};
+$('#expClose1').onclick=hideModal;$('#expFailClose').onclick=hideModal;$('#expFailLog').onclick=()=>{showErrLog();};$('#expFailRetry').onclick=()=>$('#exportB').click();$('#expClose2').onclick=()=>{hideModal();$('#expVideo').pause();};
 $('#expGo').onclick=async()=>{const q=parseFloat($('#expQ').value);const b=$('#expGo');b.disabled=true;let r={ok:false};try{if(fastP)r=await fastP;}catch(e){}b.disabled=false;if(r.ok&&!$('#expClassic').checked)fastExport(q);else startExport();};$('#expCancel').onclick=()=>{expCancelled=true;if(expMode==='classic')finishExport();};
 function expProgress(f){$('#expBar').style.width=(f*100).toFixed(1)+'%';$('#expTxt').textContent=`${Math.floor(f*100)}% · ${fmt(T)} af ${fmt(totalDur())}`;}
-async function startExport(){const q=parseFloat($('#expQ').value);expMode='classic';$('#expRunNote').textContent='Skift ikke fane, og minimer ikke vinduet, før eksporten er færdig.';$('#expRunNote').classList.add('warn');ensureAC();try{await AC.resume();}catch(e){}
+async function startExport(){try{await startExport_();}catch(e){expFailed('Klassisk eksport',e);}}
+async function startExport_(){const q=parseFloat($('#expQ').value);expMode='classic';$('#expRunNote').textContent='Skift ikke fane, og minimer ikke vinduet, før eksporten er færdig.';$('#expRunNote').classList.add('warn');ensureAC();try{await AC.resume();}catch(e){}
   sel=null;renderProps();exporting=true;expCancelled=false;setRes(q);T=0;layout();renderTimeline();
   const c0=S.clips[0];if(c0&&c0.type==='video'){const v=media[c0.mediaId].el;v.currentTime=c0.in;await once(v,'seeked',3000).catch(()=>{});}
   draw(0);
   const vs=canvas.captureStream(30);const stream=new MediaStream([...vs.getVideoTracks(),...recDest.stream.getAudioTracks()]);
   recMime=pickMime(q);lastExt=recMime.includes('mp4')?'mp4':'webm';
-  try{rec=new MediaRecorder(stream,recMime?{mimeType:recMime,videoBitsPerSecond:Math.round(clamp(canvas.width*canvas.height*30*0.2,4e6,50e6)),audioBitsPerSecond:192000}:{});}catch(e){exporting=false;setRes(PREVIEW_RES);hideModal();return toast('Kunne ikke starte eksport i denne browser');}
+  const vbr=Math.round(clamp(canvas.width*canvas.height*30*0.2,4e6,50e6));try{rec=new MediaRecorder(stream,recMime?{mimeType:recMime,videoBitsPerSecond:vbr,audioBitsPerSecond:192000}:{});}catch(e){logErr('Klassisk eksport ('+(recMime||'standard')+')',e);try{recMime='';rec=new MediaRecorder(stream,{videoBitsPerSecond:vbr});lastExt=(rec.mimeType||'').includes('mp4')?'mp4':'webm';}catch(e2){vs.getTracks().forEach(t=>t.stop());return expFailed('Kunne ikke starte optagelsen',e2);}}
+  rec.onerror=ev=>{logErr('Optagelse',ev.error||ev);expCancelled=false;recFailed=ev.error||new Error('optagelsen stoppede');finishExport();};recFailed=null;
   recChunks=[];rec.ondataavailable=e=>{if(e.data&&e.data.size)recChunks.push(e.data);};
   rec.onstop=()=>{vs.getTracks().forEach(t=>t.stop());exporting=false;setRes(PREVIEW_RES);T=0;
     if(expCancelled){hideModal();toast('Eksport afbrudt');refreshAll();return;}
-    lastBlob=new Blob(recChunks,{type:recMime?recMime.split(';')[0]:'video/webm'});
+    if(recFailed)return expFailed('Optagelsen stoppede',recFailed);
+    lastBlob=new Blob(recChunks,{type:(rec.mimeType||recMime||'video/webm').split(';')[0]});
+    if(!lastBlob.size)return expFailed('Klassisk eksport',new Error('videofilen blev tom (0 bytes)'));
     const v=$('#expVideo');if(v.src)URL.revokeObjectURL(v.src);v.src=URL.createObjectURL(lastBlob);
     const F=FMT();$('#expInfo').textContent=`${lastExt.toUpperCase()} · ${Math.round(F.w*q/2)*2}×${Math.round(F.h*q/2)*2} · ${(lastBlob.size/1048576).toFixed(1)} MB`;
     const n=$('#expNote');n.classList.add('hidden');n.classList.remove('warn');if(lastExt!=='mp4'){n.textContent='Din browser kunne kun lave WebM. YouTube tager imod WebM, men til TikTok og Instagram bør du eksportere fra en opdateret Chrome eller Edge, som laver MP4.';n.classList.remove('hidden');}
     
     showExp('done');refreshAll();};
-  expProgress(0);showExp('run');rec.start(500);playing=false;play();}
+  expProgress(0);showExp('run');try{rec.start(500);}catch(e){vs.getTracks().forEach(t=>t.stop());return expFailed('Kunne ikke starte optagelsen',e);}playing=false;play();
+  let lastT=-1,still=0;const wd=setInterval(()=>{if(!exporting||expMode!=='classic'){clearInterval(wd);return;}if(Math.abs(T-lastT)<0.01){if(++still>=15){clearInterval(wd);recFailed=new Error(`eksporten gik i stå ved ${fmt(T)} – videoen kunne ikke afspilles videre`);finishExport();}}else{still=0;lastT=T;}},1000);}
 function finishExport(){playing=false;cancelAnimationFrame(raf);stopAllMedia();updPlay();setTimeout(()=>{if(rec&&rec.state!=='inactive')rec.stop();},250);}
 const inFrame=(()=>{try{return window.top!==window;}catch(e){return true;}})();
 async function getDL(){if(DL)return DL;try{if(window.claude&&window.claude.use)DL=await Promise.race([window.claude.use('downloads'),new Promise(r=>setTimeout(()=>r(null),4000))]);}catch(e){DL=null;}return DL;}
@@ -1155,13 +1188,14 @@ $('#expSave').onclick=async()=>{if(!lastBlob)return;const name=expName(),b=$('#e
     const dl=await getDL();
     if(dl){try{const r=await dl.save({filename:name,data:lastBlob});saveMsg(r&&r.status==='delivered'?'✓ Videoen er sendt videre.':`✓ Gemt som <b>${esc(name)}</b> i din Overførsler-mappe (Downloads).`);return;}
       catch(e){const c=e&&e.code;if(c==='declined'){saveMsg('Gemningen blev annulleret. Klik på <b>⬇ Gem video</b> igen, og godkend i boksen der kommer frem.',true);return;}
-        if(c==='rate_limited'){saveMsg('Der er allerede en gem-boks åben. Godkend den, eller vent et øjeblik og prøv igen.',true);return;}why=c||String(e&&e.message||e);}}
+        if(c==='rate_limited'){saveMsg('Der er allerede en gem-boks åben. Godkend den, eller vent et øjeblik og prøv igen.',true);return;}why=c||String(e&&e.message||e);logErr('Gem video',e);}}
     // 2) Som almindelig side (fx GitHub Pages eller åbnet som fil): vælg selv hvor den skal gemmes
     if(!inFrame&&window.showSaveFilePicker){try{const ext='.'+lastExt;const h=await window.showSaveFilePicker({suggestedName:name,types:[{description:'Video',accept:{[lastExt==='mp4'?'video/mp4':'video/webm']:[ext]}}]});const w=await h.createWritable();await w.write(lastBlob);await w.close();saveMsg(`✓ Gemt som <b>${esc(h.name)}</b>.`);return;}
       catch(e){if(e&&e.name==='AbortError'){saveMsg('Gemningen blev annulleret.',true);return;}}}
     // 3) Almindelig download
     if(!inFrame){const a=document.createElement('a');a.href=URL.createObjectURL(lastBlob);a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000);saveMsg(`✓ Videoen er sendt til din Overførsler-mappe (Downloads) som <b>${esc(name)}</b>.`);return;}
     // 4) Indlejret visning uden gem-funktion
+    logErr('Gem video','gem-knappen virker ikke i denne visning'+(why?' ('+why+')':''));
     saveMsg(`Gem-knappen virker ikke i denne visning${why?` (fejl: ${esc(why)})`:''}. Du kan i stedet <b>højreklikke på videoen ovenfor</b> og vælge <b>Gem video som…</b>, eller åbne Klippestudie fra GitHub-linket, hvor gemning altid virker.`,true);
   }finally{b.disabled=false;b.textContent=old;}};
 
@@ -1284,7 +1318,8 @@ async function pickVEnc(W,H){const mb=Math.ceil(W/16)*Math.ceil(H/16);const lv=m
   for(const c of['avc1.6400'+lv,'avc1.4d00'+lv,'avc1.42e0'+lv,'avc1.640034']){const cfg={codec:c,width:W,height:H,bitrate:br,framerate:30,avc:{format:'avc'}};try{if((await VideoEncoder.isConfigSupported(cfg)).supported)return cfg;}catch(e){}}return null;}
 async function pickAEnc(){for(const cfg of[{codec:'mp4a.40.2',sampleRate:48000,numberOfChannels:2,bitrate:192000},{codec:'opus',sampleRate:48000,numberOfChannels:2,bitrate:160000}]){try{if((await AudioEncoder.isConfigSupported(cfg)).supported)return cfg;}catch(e){}}return null;}
 let expMode='classic',fastP=null,lastFastInfo=null;
-async function fastExport(q){
+async function fastExport(q){try{await fastExport_(q);}catch(e){logErr('Hurtig eksport',e);expFailed('Eksport',e);}}
+async function fastExport_(q){
   const t0=performance.now();if(playing)pause();sel=null;renderProps();exporting=true;expCancelled=false;expMode='fast';setRes(q);layout();renderTimeline();
   $('#expRunNote').textContent='Hurtig eksport: videoen regnes ud billede for billede.';$('#expRunNote').classList.remove('warn');$('#expBar').style.width='0%';$('#expTxt').textContent='Blander lyden…';showExp('run');
   const W=canvas.width,H=canvas.height,fps=30,D=totalDur(),N=Math.max(1,Math.ceil(D*fps-1e-6));const srcs=new Map();let venc=null,aenc=null,err=null,out=null,acodec='';
@@ -1313,7 +1348,7 @@ async function fastExport(q){
   FAST=null;exporting=false;setRes(PREVIEW_RES);T=0;
   if(expCancelled){hideModal();toast('Eksport afbrudt');refreshAll();return;}
   let blob=null;if(!err){try{blob=out.finish();}catch(e){err=e;}}
-  if(err){console.warn('Hurtig eksport fejlede',err);lastFastInfo={error:String(err&&err.message||err)};refreshAll();toast('Hurtig eksport lykkedes ikke – bruger klassisk eksport i stedet');return startExport();}
+  if(err){lastFastInfo={error:errText(err).split('\n')[0]};logErr('Hurtig eksport',err);refreshAll();toast('Hurtig eksport lykkedes ikke – prøver den klassiske eksport i stedet. Se ⚠ Fejllog for detaljer.',true);return startExport();}
   const secs=(performance.now()-t0)/1000;lastFastInfo={secs,speed:D/secs,frames:N,acodec,vcodec:'',pf};
   lastBlob=blob;lastExt='mp4';const v=$('#expVideo');if(v.src)URL.revokeObjectURL(v.src);v.src=URL.createObjectURL(lastBlob);
   $('#expInfo').textContent=`MP4 · ${W}×${H} · ${(lastBlob.size/1048576).toFixed(1)} MB · lavet på ${secs<60?secs.toFixed(0)+' sek':fmt(secs)+' min'} (${(D/secs).toFixed(1).replace('.',',')}× hastighed)`;
@@ -1362,6 +1397,10 @@ let newArm=0;$('#newB').onclick=()=>{const b=$('#newB');if(!b.classList.contains
 try{safeMode=localStorage.getItem('ks-safe')||'off';}catch(e){}$('#safeSel').value=safeMode;
 $('#safeSel').onchange=e=>{safeMode=e.target.value;try{localStorage.setItem('ks-safe',safeMode);}catch(x){}requestDraw();};
 try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});}catch(e){}
+$('#toast').onclick=()=>{const t=$('#toast');if(t.classList.contains('err')){t.classList.remove('on');clearTimeout(toastT);showErrLog();}};
+$('#errB').onclick=showErrLog;$('#errClose').onclick=()=>$('#errModal').classList.add('hidden');
+$('#errClear').onclick=()=>{ERRLOG.length=0;$('#errB').classList.add('hidden');$('#errModal').classList.add('hidden');};
+$('#errCopy').onclick=async()=>{const ta=$('#errTxt');try{await navigator.clipboard.writeText(ta.value);toast('Fejlloggen er kopieret – indsæt den i chatten');}catch(e){ta.focus();ta.select();try{document.execCommand('copy');toast('Fejlloggen er kopieret – indsæt den i chatten');}catch(x){toast('Markér teksten og tryk Ctrl+C for at kopiere',false);}}};
 restoreProject();
 </script>
 </body>
