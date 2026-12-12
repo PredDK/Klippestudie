@@ -1140,14 +1140,30 @@ async function startExport(){const q=parseFloat($('#expQ').value);expMode='class
     lastBlob=new Blob(recChunks,{type:recMime?recMime.split(';')[0]:'video/webm'});
     const v=$('#expVideo');if(v.src)URL.revokeObjectURL(v.src);v.src=URL.createObjectURL(lastBlob);
     const F=FMT();$('#expInfo').textContent=`${lastExt.toUpperCase()} · ${Math.round(F.w*q/2)*2}×${Math.round(F.h*q/2)*2} · ${(lastBlob.size/1048576).toFixed(1)} MB`;
-    const n=$('#expNote');n.classList.add('hidden');if(lastExt!=='mp4'){n.textContent='Din browser kunne kun lave WebM. YouTube tager imod WebM, men til TikTok og Instagram bør du eksportere fra en opdateret Chrome eller Edge, som laver MP4.';n.classList.remove('hidden');}
-    if(!DL){n.textContent='Kan du ikke gemme her? Højreklik på videoen ovenfor og vælg “Gem video som…”.';n.classList.remove('hidden');}
+    const n=$('#expNote');n.classList.add('hidden');n.classList.remove('warn');if(lastExt!=='mp4'){n.textContent='Din browser kunne kun lave WebM. YouTube tager imod WebM, men til TikTok og Instagram bør du eksportere fra en opdateret Chrome eller Edge, som laver MP4.';n.classList.remove('hidden');}
+    
     showExp('done');refreshAll();};
   expProgress(0);showExp('run');rec.start(500);playing=false;play();}
 function finishExport(){playing=false;cancelAnimationFrame(raf);stopAllMedia();updPlay();setTimeout(()=>{if(rec&&rec.state!=='inactive')rec.stop();},250);}
-$('#expSave').onclick=async()=>{if(!lastBlob)return;const name=`video-${S.format.replace(':','x')}-${new Date().toISOString().slice(0,10)}.${lastExt}`;
-  if(DL){try{await DL.save({filename:name,data:lastBlob});toast('Videoen er gemt');}catch(e){const c=e&&e.code;if(c==='declined')toast('Gemning annulleret');else if(c==='rate_limited')toast('Vent et øjeblik og prøv igen');else toast('Kunne ikke gemme her – højreklik på videoen og vælg “Gem video som…”');}return;}
-  try{const a=document.createElement('a');a.href=$('#expVideo').src;a.download=name;document.body.append(a);a.click();a.remove();}catch(e){}};
+const inFrame=(()=>{try{return window.top!==window;}catch(e){return true;}})();
+async function getDL(){if(DL)return DL;try{if(window.claude&&window.claude.use)DL=await Promise.race([window.claude.use('downloads'),new Promise(r=>setTimeout(()=>r(null),4000))]);}catch(e){DL=null;}return DL;}
+function saveMsg(html,warn){const n=$('#expNote');n.innerHTML=html;n.classList.toggle('warn',!!warn);n.classList.remove('hidden');}
+function expName(){return `video-${S.format.replace(':','x')}-${new Date().toISOString().slice(0,10)}.${lastExt}`;}
+$('#expSave').onclick=async()=>{if(!lastBlob)return;const name=expName(),b=$('#expSave');b.disabled=true;const old=b.textContent;b.textContent='Gemmer…';let why='';
+  try{
+    // 1) Inde i Claude: platformens egen gem-funktion
+    const dl=await getDL();
+    if(dl){try{const r=await dl.save({filename:name,data:lastBlob});saveMsg(r&&r.status==='delivered'?'✓ Videoen er sendt videre.':`✓ Gemt som <b>${esc(name)}</b> i din Overførsler-mappe (Downloads).`);return;}
+      catch(e){const c=e&&e.code;if(c==='declined'){saveMsg('Gemningen blev annulleret. Klik på <b>⬇ Gem video</b> igen, og godkend i boksen der kommer frem.',true);return;}
+        if(c==='rate_limited'){saveMsg('Der er allerede en gem-boks åben. Godkend den, eller vent et øjeblik og prøv igen.',true);return;}why=c||String(e&&e.message||e);}}
+    // 2) Som almindelig side (fx GitHub Pages eller åbnet som fil): vælg selv hvor den skal gemmes
+    if(!inFrame&&window.showSaveFilePicker){try{const ext='.'+lastExt;const h=await window.showSaveFilePicker({suggestedName:name,types:[{description:'Video',accept:{[lastExt==='mp4'?'video/mp4':'video/webm']:[ext]}}]});const w=await h.createWritable();await w.write(lastBlob);await w.close();saveMsg(`✓ Gemt som <b>${esc(h.name)}</b>.`);return;}
+      catch(e){if(e&&e.name==='AbortError'){saveMsg('Gemningen blev annulleret.',true);return;}}}
+    // 3) Almindelig download
+    if(!inFrame){const a=document.createElement('a');a.href=URL.createObjectURL(lastBlob);a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000);saveMsg(`✓ Videoen er sendt til din Overførsler-mappe (Downloads) som <b>${esc(name)}</b>.`);return;}
+    // 4) Indlejret visning uden gem-funktion
+    saveMsg(`Gem-knappen virker ikke i denne visning${why?` (fejl: ${esc(why)})`:''}. Du kan i stedet <b>højreklikke på videoen ovenfor</b> og vælge <b>Gem video som…</b>, eller åbne Klippestudie fra GitHub-linket, hvor gemning altid virker.`,true);
+  }finally{b.disabled=false;b.textContent=old;}};
 
 /* ================= HURTIG EKSPORT (billede for billede med WebCodecs) ================= */
 const yieldNow=()=>new Promise(r=>{const c=new MessageChannel();c.port1.onmessage=()=>{c.port1.close();r();};c.port2.postMessage(0);});
@@ -1301,8 +1317,8 @@ async function fastExport(q){
   const secs=(performance.now()-t0)/1000;lastFastInfo={secs,speed:D/secs,frames:N,acodec,vcodec:'',pf};
   lastBlob=blob;lastExt='mp4';const v=$('#expVideo');if(v.src)URL.revokeObjectURL(v.src);v.src=URL.createObjectURL(lastBlob);
   $('#expInfo').textContent=`MP4 · ${W}×${H} · ${(lastBlob.size/1048576).toFixed(1)} MB · lavet på ${secs<60?secs.toFixed(0)+' sek':fmt(secs)+' min'} (${(D/secs).toFixed(1).replace('.',',')}× hastighed)`;
-  const n=$('#expNote');n.classList.add('hidden');if(acodec==='opus'){n.textContent='Din browser kunne ikke lave AAC-lyd, så lyden er gemt som Opus. Nogle platforme og afspillere kan ikke læse det – brug den klassiske eksport, hvis lyden mangler.';n.classList.remove('hidden');}
-  if(!DL){n.textContent=(acodec==='opus'?n.textContent+' ':'')+'Kan du ikke gemme her? Højreklik på videoen ovenfor og vælg “Gem video som…”.';n.classList.remove('hidden');}
+  const n=$('#expNote');n.classList.add('hidden');n.classList.remove('warn');if(acodec==='opus'){n.textContent='Din browser kunne ikke lave AAC-lyd, så lyden er gemt som Opus. Nogle platforme og afspillere kan ikke læse det – brug den klassiske eksport, hvis lyden mangler.';n.classList.remove('hidden');}
+  
   showExp('done');refreshAll();}
 
 /* ---------------- misc wiring ---------------- */
