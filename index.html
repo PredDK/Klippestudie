@@ -1243,6 +1243,39 @@ async function demuxMP4(file){
     const order=Array.from({length:n},(_,i)=>i).sort((a,b)=>pts[a]-pts[b]);const ptsSorted=Float64Array.from(order,i=>pts[i]);
     return{file,codec,description,cw,ch,rot,n,off,size,key,pts,dur:durUs,order,ptsSorted,sd601:!hasColr&&ch<720};}
   throw new Error('mp4: intet videospor');}
+/* ---- lydspor fra MP4/MOV, afkodet stykke for stykke (læser ikke hele filen ind på én gang) ---- */
+function descLen(u,p){let n=0,b;do{b=u[p.i++];n=(n<<7)|(b&127);}while(b&128&&p.i<u.length);return n;}
+function ascFromEsds(u){const p={i:4};while(p.i<u.length){const tag=u[p.i++],len=descLen(u,p),end=p.i+len;
+  if(tag===3){const fl=u[p.i+2];p.i+=3;if(fl&128)p.i+=2;if(fl&64)p.i+=1+u[p.i];if(fl&32)p.i+=2;continue;}
+  if(tag===4){p.i+=13;continue;}if(tag===5)return u.slice(p.i,end);p.i=end;}return null;}
+async function demuxAudioMP4(file){const dv=await mpMoov(file),root={s:0,e:dv.byteLength};let mvTs=1000;const mvhd=mpChild(dv,root,'mvhd');if(mvhd)mvTs=dv.getUint32(mvhd.s+(dv.getUint8(mvhd.s)===1?20:12));
+  for(const trak of mpBoxes(dv,0,dv.byteLength)){if(trak.ty!=='trak')continue;const mdia=mpChild(dv,trak,'mdia');if(!mdia)continue;const hdlr=mpChild(dv,mdia,'hdlr');if(!hdlr||s4(dv,hdlr.s+8)!=='soun')continue;
+    const mdhd=mpChild(dv,mdia,'mdhd');const ts=dv.getUint32(mdhd.s+(dv.getUint8(mdhd.s)===1?20:12));
+    let mediaStart=0,emptyDur=0;const edts=mpChild(dv,trak,'edts'),elst=edts&&mpChild(dv,edts,'elst');
+    if(elst){const v=dv.getUint8(elst.s),n=dv.getUint32(elst.s+4);let o=elst.s+8;for(let i=0;i<n;i++){let sd,mt;if(v===1){sd=dv.getUint32(o)*4294967296+dv.getUint32(o+4);mt=dv.getInt32(o+8)*4294967296+dv.getUint32(o+12);o+=20;}else{sd=dv.getUint32(o);mt=dv.getInt32(o+4);o+=12;}if(mt<0)emptyDur+=sd;else{mediaStart=mt;break;}}}
+    const stbl=mpChild(dv,mpChild(dv,mdia,'minf'),'stbl');const stsd=mpChild(dv,stbl,'stsd');const eo=stsd.s+8,esz=dv.getUint32(eo),ety=s4(dv,eo+4);if(ety!=='mp4a')throw new Error('lyd: '+ety);
+    const ver=dv.getUint16(eo+16),ch=dv.getUint16(eo+24);let sr=dv.getUint16(eo+32);let bo=eo+36+(ver===1?16:ver===2?36:0);let asc=null;
+    for(const b of mpBoxes(dv,bo,eo+esz))if(b.ty==='esds')asc=ascFromEsds(new Uint8Array(dv.buffer.slice(dv.byteOffset+b.s,dv.byteOffset+b.e)));
+    if(!asc)throw new Error('lyd: ingen esds');let aot=asc[0]>>3;if(aot===31)aot=32+((asc[0]&7)<<3|asc[1]>>5);
+    const stsz=mpChild(dv,stbl,'stsz'),fixed=dv.getUint32(stsz.s+4),n=dv.getUint32(stsz.s+8);if(!n)throw new Error('lyd: fragmenteret');
+    const size=new Uint32Array(n);for(let i=0;i<n;i++)size[i]=fixed||dv.getUint32(stsz.s+12+i*4);
+    let co=mpChild(dv,stbl,'stco'),c64=false;if(!co){co=mpChild(dv,stbl,'co64');c64=true;}const nch=dv.getUint32(co.s+4);const choff=i=>c64?dv.getUint32(co.s+8+i*8)*4294967296+dv.getUint32(co.s+12+i*8):dv.getUint32(co.s+8+i*4);
+    const stsc=mpChild(dv,stbl,'stsc'),nsc=dv.getUint32(stsc.s+4);const off=new Float64Array(n);let si=0;
+    for(let r=0;r<nsc&&si<n;r++){const first=dv.getUint32(stsc.s+8+r*12),spc=dv.getUint32(stsc.s+12+r*12);const last=r+1<nsc?dv.getUint32(stsc.s+8+(r+1)*12)-1:nch;for(let c=first;c<=last&&si<n;c++){let o=choff(c-1);for(let k=0;k<spc&&si<n;k++){off[si]=o;o+=size[si];si++;}}}
+    const pts=new Float64Array(n);const stts=mpChild(dv,stbl,'stts');{const ne=dv.getUint32(stts.s+4);let i=0,t=0;for(let e=0;e<ne&&i<n;e++){const cnt=dv.getUint32(stts.s+8+e*8),dl=dv.getUint32(stts.s+12+e*8);for(let k=0;k<cnt&&i<n;k++){pts[i]=Math.round(((t-mediaStart)/ts+emptyDur/mvTs)*1e6);t+=dl;i++;}}}
+    return{file,codec:'mp4a.40.'+aot,description:asc,sampleRate:sr||ts,channels:Math.max(1,Math.min(2,ch||2)),n,off,size,pts,duration:pts[n-1]/1e6};}
+  return null;}
+async function decodeAudioTrack(tr,beat){const cfg={codec:tr.codec,sampleRate:tr.sampleRate,numberOfChannels:tr.channels,description:tr.description};
+  if(!(await AudioDecoder.isConfigSupported(cfg)).supported)throw new Error('lyd-codec understøttes ikke: '+tr.codec);
+  const sr=tr.sampleRate,len=Math.ceil((tr.duration+1)*sr),C=tr.channels;const chans=Array.from({length:C},()=>new Float32Array(len));let err=null,maxEnd=0;
+  const dec=new AudioDecoder({output:ad=>{try{const at=Math.round(ad.timestamp*sr/1e6),nf=ad.numberOfFrames;for(let c=0;c<C;c++){const tmp=new Float32Array(nf);ad.copyTo(tmp,{planeIndex:Math.min(c,ad.numberOfChannels-1),format:'f32-planar'});
+      let s0=0,d0=at;if(d0<0){s0=-d0;d0=0;}const cnt=Math.min(nf-s0,len-d0);if(cnt>0)chans[c].set(tmp.subarray(s0,s0+cnt),d0);}maxEnd=Math.max(maxEnd,at+nf);}catch(e){err=e;}ad.close();},error:e=>{err=e||new Error('lyd-afkodning');}});
+  dec.configure(cfg);let buf=null,bo=0;
+  for(let i=0;i<tr.n;i++){if(err)throw err;const o=tr.off[i],sz=tr.size[i];if(!buf||o<bo||o+sz>bo+buf.byteLength){buf=await tr.file.slice(o,o+Math.max(sz,Math.min(4<<20,tr.file.size-o))).arrayBuffer();bo=o;}
+    dec.decode(new EncodedAudioChunk({type:'key',timestamp:tr.pts[i],data:new Uint8Array(buf,o-bo,sz)}));
+    if(dec.decodeQueueSize>64)await new Promise(r=>setTimeout(r,0));if(i%400===0){beat&&beat(i/tr.n);await yieldNow();}}
+  await dec.flush();dec.close();if(err)throw err;const L=Math.max(1,Math.min(len,maxEnd||len));
+  const ab=new AudioBuffer({length:L,numberOfChannels:C,sampleRate:sr});for(let c=0;c<C;c++)ab.copyToChannel(chans[c].subarray(0,L),c);return ab;}
 /* ---- billedkilde: afkoder ét videospor og leverer billedet til et givent tidspunkt ---- */
 class FrameSrc{
   constructor(tr,w,h){this.tr=tr;this.cv=document.createElement('canvas');this.cv.width=w;this.cv.height=h;this.cx=this.cv.getContext('2d');this.q=[];this.next=0;this.cur=null;this.dec=null;this.err=null;this.wake=null;this.buf=null;this.bufOff=0;this.flushed=false;}
@@ -1255,11 +1288,11 @@ class FrameSrc{
     const target=tr.ptsSorted[k];if(this.cur===target)return this.cv;const di=tr.order[k];let kf=di;while(kf>0&&!tr.key[kf])kf--;
     if(!this.dec||this.cur===null||target<this.cur||kf>this.next){this._open();this.next=kf;}
     for(let guard=0;guard<100000;guard++){
-      if(this.err)throw this.err;const q=this.q;
+      if(this.err)throw this.err;if(this.abort)throw this.abort;const q=this.q;
       while(q.length>=2&&q[1].timestamp<=target)q.shift().close();
       if(q.length&&(q[0].timestamp===target||q[q.length-1].timestamp>target||this.flushed)){const f=q[0];this._blit(f);if(f.timestamp<=target){q.shift();f.close();}this.cur=target;return this.cv;}
       if(this.flushed){this.cur=target;return this.cv;}
-      if(this.next<tr.n){if(this.dec.decodeQueueSize<8&&q.length<12){const i=this.next++;const data=await this._bytes(i);if(!this.dec)throw new Error('lukket');this.dec.decode(new EncodedVideoChunk({type:tr.key[i]?'key':'delta',timestamp:tr.pts[i],duration:tr.dur[i],data}));continue;}}
+      if(this.next<tr.n){if(this.dec.decodeQueueSize<8&&q.length<4){const i=this.next++;const data=await this._bytes(i);if(!this.dec)throw new Error('lukket');this.dec.decode(new EncodedVideoChunk({type:tr.key[i]?'key':'delta',timestamp:tr.pts[i],duration:tr.dur[i],data}));continue;}}
       else{await this.dec.flush();this.flushed=true;continue;}
       await new Promise(r=>{this.wake=r;setTimeout(r,250);});}
     throw new Error('afkodning gik i stå');}}
@@ -1298,15 +1331,19 @@ class MP4Out{
     const mh=big?B.cat(B.u32(1),B.str('mdat'),B.u64s([this.pos+16])):B.cat(B.u32(this.pos+8),B.str('mdat'));
     return new Blob([ftyp,moov,mh,...this.parts],{type:'video/mp4'});}}
 /* ---- lydmix uden afspilning ---- */
-async function mixAudio(D){const oc=new OfflineAudioContext(2,Math.max(1,Math.ceil(D*48000)),48000);const cache=new Map();
-  const dec=async m=>{if(cache.has(m.id))return cache.get(m.id);let ab=null;try{ab=await new OfflineAudioContext(2,1,48000).decodeAudioData(await m.file.arrayBuffer());}catch(e){}cache.set(m.id,ab);return ab;};
+async function mixAudio(D,beat){const oc=new OfflineAudioContext(2,Math.max(1,Math.ceil(D*48000)),48000);const cache=new Map();
+  const dec=async m=>{if(cache.has(m.id))return cache.get(m.id);let ab=null;beat&&beat('Henter lyden fra '+m.name);
+    if(m.type==='video'&&window.AudioDecoder){try{const tr=await demuxAudioMP4(m.file);if(tr)ab=await decodeAudioTrack(tr,f=>beat&&beat(`Henter lyden fra ${m.name} (${Math.floor(f*100)}%)`));else{cache.set(m.id,null);return null;}}catch(e){logErr('Lyd fra '+m.name,e);ab=null;}}
+    if(!ab){if(m.file.size>400e6){logErr('Lyd fra '+m.name,'filen er for stor til at læse lyden på den gamle måde – lyden udelades');cache.set(m.id,null);return null;}
+      try{ab=await new OfflineAudioContext(2,1,48000).decodeAudioData(await m.file.arrayBuffer());}catch(e){logErr('Lyd fra '+m.name,e);}}
+    cache.set(m.id,ab);return ab;};
   const add=async(m,start,off,len,vol,fi,fo,rate)=>{if(!(vol>0)||!(len>0)||start>=D)return;const ab=await dec(m);if(!ab)return;const s=oc.createBufferSource();s.buffer=ab;s.playbackRate.value=rate||1;const g=oc.createGain();const tl=len/(rate||1),e=start+tl;fi=Math.min(fi||0,tl);fo=Math.min(fo||0,tl);
     g.gain.setValueAtTime(fi>0?0:vol,start);if(fi>0)g.gain.linearRampToValueAtTime(vol,start+fi);if(fo>0){const fs=Math.max(start+fi,e-fo);g.gain.setValueAtTime(vol,fs);g.gain.linearRampToValueAtTime(0,e);}
     s.connect(g);g.connect(oc.destination);s.start(start,off,len);};
   layout();for(const c of S.clips)if(c.type==='video'&&!c.muted)await add(media[c.mediaId],c._start,c.in,c.out-c.in,c.volume,Math.max(c.fadeIn,c.aFadeIn||0),Math.max(c.fadeOut,c.aFadeOut||0),c.speed);
   for(const a of S.audios)await add(media[a.mediaId],a.start,a.in,a.out-a.in,a.volume,a.fadeIn,a.fadeOut,1);
   for(const o of S.overlays)if(o.kind==='video'&&!o.hidden&&!o.muted)await add(media[o.mediaId],o.start,o.in,o.dur,o.volume,o.aFadeIn||0,o.aFadeOut||0,1);
-  return await oc.startRendering();}
+  beat&&beat('Blander lydsporene');return await oc.startRendering();}
 /* ---- kan projektet eksporteres hurtigt? ---- */
 function usedVideos(){const ids=new Set();for(const c of S.clips)if(c.type==='video')ids.add(c.mediaId);for(const o of S.overlays)if(o.kind==='video'&&!o.hidden)ids.add(o.mediaId);return[...ids].map(id=>media[id]).filter(Boolean);}
 async function fastCheck(){
@@ -1344,11 +1381,17 @@ async function fastExport_(q){
   $('#expRunNote').textContent='Hurtig eksport: videoen regnes ud billede for billede.';$('#expRunNote').classList.remove('warn');$('#expBar').style.width='0%';$('#expTxt').textContent='Finder den bedste video-encoder…';showExp('run');
   const want=dimsFor(q),enc=await findVEnc(q);if(!enc)throw new Error(`computerens video-encoder kan ikke lave H.264-video i ${want.w}×${want.h} eller mindre`);
   expDown=enc.scale<q-1e-6?{from:`${want.w}×${want.h}`,to:`${enc.w}×${enc.h}`}:null;if(expDown)logErr('Opløsning',`${expDown.from} understøttes ikke – bruger ${expDown.to}`);
-  setRes(enc.scale);layout();renderTimeline();$('#expTxt').textContent='Blander lyden…';
+  setRes(enc.scale);layout();renderTimeline();
+  let stage='',beatAt=performance.now(),stallRej=null,stalled=null,frameI=0;const stallP=new Promise((_,rj)=>{stallRej=rj;});stallP.catch(()=>{});
+  const el=()=>{const s=Math.floor((performance.now()-t0)/1000);return s<60?s+' sek':Math.floor(s/60)+' min '+String(s%60).padStart(2,'0')+' sek';};
+  const beat=t=>{beatAt=performance.now();if(t){stage=t;$('#expTxt').textContent=`${t} · ${el()}`;}};
+  const guard=p=>Promise.race([p,stallP]);
+  const wd=setInterval(()=>{if(!exporting||expMode!=='fast'){clearInterval(wd);return;}const lim=/lyd/i.test(stage)?120000:45000;if(performance.now()-beatAt>lim&&!stalled){stalled=new Error(`eksporten gik i stå: ${stage}`);for(const s of srcs.values())s.abort=stalled;stallRej(stalled);clearInterval(wd);}},2000);
+  beat('Henter lyden');
   const W=canvas.width,H=canvas.height,fps=30,D=totalDur(),N=Math.max(1,Math.ceil(D*fps-1e-6));const srcs=new Map();let venc=null,aenc=null,err=null,out=null,acodec='';
   const fail=e=>{if(!err)err=e||new Error('encoder');};const pf={mix:0,dec:0,draw:0,enc:0};let p0;
   try{
-    p0=performance.now();const mix=await mixAudio(D);pf.mix=performance.now()-p0;const vcfg=enc.cfg,acfg=await pickAEnc();if(!acfg)throw new Error('browseren har ingen lyd-encoder (hverken AAC eller Opus)');acodec=acfg.codec;lastFastInfo={encoder:vcfg.codec+' '+vcfg.hardwareAcceleration,size:enc.w+'x'+enc.h};
+    p0=performance.now();const mix=await guard(mixAudio(D,beat));pf.mix=performance.now()-p0;beat('Laver video');const vcfg=enc.cfg,acfg=await pickAEnc();if(!acfg)throw new Error('browseren har ingen lyd-encoder (hverken AAC eller Opus)');acodec=acfg.codec;lastFastInfo={encoder:vcfg.codec+' '+vcfg.hardwareAcceleration,size:enc.w+'x'+enc.h};
     out=new MP4Out(W,H,fps,acodec);
     venc=new VideoEncoder({output:(c,meta)=>{try{out.addVideo(c,meta);}catch(e){fail(e);}},error:fail});venc.configure(vcfg);
     aenc=new AudioEncoder({output:(c,meta)=>{try{out.addAudio(c,meta);}catch(e){fail(e);}},error:fail});aenc.configure(acfg);
@@ -1357,16 +1400,17 @@ async function fastExport_(q){
     const getSrc=(key,m)=>{let s=srcs.get(key);if(!s){s=new FrameSrc(m._trk,m.w,m.h);srcs.set(key,s);}return s;};
     FAST=new Map();
     for(let i=0;i<N;i++){
-      if(expCancelled)break;if(err)throw err;const t=i/fps;layout();FAST.clear();p0=performance.now();
-      const c=clipAt(t);if(c&&c.type==='video'){const m=media[c.mediaId];FAST.set('c:'+c.mediaId,await getSrc('c:'+c.mediaId,m).frameAt(clamp(c.in+(t-c._start)*c.speed,0,m.duration)));}
-      for(const o of S.overlays)if(o.kind==='video'&&!o.hidden&&t>=o.start&&t<o.start+o.dur){const m=media[o.mediaId];FAST.set('o:'+o.id,await getSrc('o:'+o.id,m).frameAt(o.in+(t-o.start)));}
+      if(expCancelled)break;if(err)throw err;if(stalled)throw stalled;frameI=i;stage=`billede ${i+1} af ${N}`;beatAt=performance.now();const t=i/fps;layout();FAST.clear();p0=performance.now();
+      const c=clipAt(t);if(c&&c.type==='video'){const m=media[c.mediaId];FAST.set('c:'+c.mediaId,await guard(getSrc('c:'+c.mediaId,m).frameAt(clamp(c.in+(t-c._start)*c.speed,0,m.duration))));}
+      for(const o of S.overlays)if(o.kind==='video'&&!o.hidden&&t>=o.start&&t<o.start+o.dur){const m=media[o.mediaId];FAST.set('o:'+o.id,await guard(getSrc('o:'+o.id,m).frameAt(o.in+(t-o.start))));}
       pf.dec+=performance.now()-p0;p0=performance.now();T=t;draw(t);pf.draw+=performance.now()-p0;p0=performance.now();
       const vf=new VideoFrame(canvas,{timestamp:Math.round(i*1e6/fps),duration:Math.round(1e6/fps)});venc.encode(vf,{keyFrame:i%60===0});vf.close();
       if(i%fps===fps-1)feedAudio((i+1)/fps*48000);
-      while(venc.encodeQueueSize>3&&!err&&venc.state==='configured')await new Promise(r=>{venc.addEventListener('dequeue',r,{once:true});setTimeout(r,100);});pf.enc+=performance.now()-p0;
-      if(i%4===0){const f=i/N,sp=t/Math.max(0.001,(performance.now()-t0)/1000);$('#expBar').style.width=(f*100).toFixed(1)+'%';$('#expTxt').textContent=`${Math.floor(f*100)}% · ${fmt(t)} af ${fmt(D)}${i>20?` · ${sp.toFixed(1).replace('.',',')}× hastighed`:''}`;await yieldNow();}}
-    if(!expCancelled){feedAudio(mix.length);$('#expTxt').textContent='Afslutter filen…';await venc.flush();await aenc.flush();if(err)throw err;}
+      while(venc.encodeQueueSize>3&&!err&&!stalled&&venc.state==='configured')await new Promise(r=>{venc.addEventListener('dequeue',r,{once:true});setTimeout(r,100);});pf.enc+=performance.now()-p0;
+      if(i%4===0){const f=i/N,sp=t/Math.max(0.001,(performance.now()-t0)/1000);$('#expBar').style.width=(f*100).toFixed(1)+'%';$('#expTxt').textContent=`${Math.floor(f*100)}% · ${fmt(t)} af ${fmt(D)}${i>20?` · ${sp.toFixed(1).replace('.',',')}× hastighed`:''} · ${el()}`;await yieldNow();}}
+    if(!expCancelled){feedAudio(mix.length);beat('Afslutter filen');await guard(venc.flush());beat('Afslutter lyden');await guard(aenc.flush());if(err)throw err;}
   }catch(e){err=e||new Error('fejl');}
+  clearInterval(wd);if(expCancelled)logErr('Eksport afbrudt',`under: ${stage} (efter ${el()})`);
   for(const s of srcs.values())s.close();for(const e of[venc,aenc])try{if(e&&e.state!=='closed')e.close();}catch(x){}
   FAST=null;exporting=false;setRes(PREVIEW_RES);T=0;
   if(expCancelled){hideModal();toast('Eksport afbrudt');refreshAll();return;}
