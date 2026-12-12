@@ -1145,11 +1145,14 @@ const QUAL=[[2,'4K Ultra HD'],[1.3333,'2K / 1440p'],[1,'Full HD 1080p'],[0.6667,
 function srcShort(){let mx=0;for(const c of S.clips){const m=media[c.mediaId];if(m)mx=Math.max(mx,Math.min(m.w,m.h));}return mx;}
 function updQNote(){const q=parseFloat($('#expQ').value),F=FMT(),sh=srcShort(),out=Math.min(F.w,F.h)*q;let t='';
   if(sh&&out>sh*1.05)t=`Dine klip er højst ${sh}p, så en højere opløsning gør dem ikke skarpere – men tekst og grafik bliver skarpere.`;
-  if(q>=2)t+=(t?' ':'')+'4K kræver en hurtig PC. Hakker eksporten, så vælg 1440p.';$('#expQNote').textContent=t;}
+  const d=dimsFor(q);if(Math.max(d.w,d.h)>4096)t+=(t?' ':'')+`${d.w}×${d.h} er bredere end 4096 pixels, som de fleste grafikkort højst kan lave. Kan din PC ikke, laves videoen automatisk i den største størrelse, den kan.`;
+  else if(q>=2)t+=(t?' ':'')+'4K kræver en hurtig PC. Hakker eksporten, så vælg 1440p.';$('#expQNote').textContent=t;}
 $('#expQ').onchange=updQNote;
 $('#exportB').onclick=()=>{if(playing)pause();if(totalDur()<=0)return toast('Tilføj noget til tidslinjen først');if(!window.MediaRecorder||!canvas.captureStream)return toast('Din browser understøtter ikke eksport – brug Chrome eller Edge');const F=FMT();$('#expFmt').textContent=`${F.label} · ${fmt(totalDur())}`;
   const sh=srcShort();const def=sh>=2000?2:sh>=1400?1.3333:1;
   $('#expQ').innerHTML=QUAL.map(([q,n])=>`<option value="${q}"${q===def?' selected':''}>${n} – ${Math.round(F.w*q/2)*2}×${Math.round(F.h*q/2)*2}</option>`).join('');updQNote();showExp('setup');
+  if(window.VideoEncoder)(async()=>{const sel_=$('#expQ');let firstOk=null;for(const o of[...sel_.options]){const q=+o.value,{w,h}=dimsFor(q);const ok=await vencFor(w,h,false);if(!ok){o.textContent+=' – kan ikke laves på denne PC';}else if(firstOk===null)firstOk=o.value;}
+    if(firstOk!==null){const cur=sel_.selectedOptions[0];if(cur&&cur.textContent.includes('kan ikke laves'))sel_.value=firstOk;}updQNote();})();
   $('#expMethod').textContent='Tjekker om hurtig eksport kan bruges…';$('#expClassicL').classList.add('hidden');$('#expClassic').checked=false;
   const fp=fastP=fastCheck().catch(e=>{logErr('Tjek af hurtig eksport',e);return{ok:false,why:'filerne ikke kunne læses'};});fp.then(r=>{if(fp!==fastP)return;if(r.ok){$('#expMethod').innerHTML='⚡ <b>Hurtig eksport</b> bruges. Videoen regnes ud billede for billede i stedet for at blive optaget, mens den afspilles.';$('#expClassicL').classList.remove('hidden');}else $('#expMethod').textContent=`Den klassiske eksport i realtid bruges, fordi ${r.why}. Den tager lige så lang tid som videoen, og fanen skal være åben og synlig imens.`;});};
 $('#expClose1').onclick=hideModal;$('#expFailClose').onclick=hideModal;$('#expFailLog').onclick=()=>{showErrLog();};$('#expFailRetry').onclick=()=>$('#exportB').click();$('#expClose2').onclick=()=>{hideModal();$('#expVideo').pause();};
@@ -1157,7 +1160,10 @@ $('#expGo').onclick=async()=>{const q=parseFloat($('#expQ').value);const b=$('#e
 function expProgress(f){$('#expBar').style.width=(f*100).toFixed(1)+'%';$('#expTxt').textContent=`${Math.floor(f*100)}% · ${fmt(T)} af ${fmt(totalDur())}`;}
 async function startExport(){try{await startExport_();}catch(e){expFailed('Klassisk eksport',e);}}
 async function startExport_(){const q=parseFloat($('#expQ').value);expMode='classic';$('#expRunNote').textContent='Skift ikke fane, og minimer ikke vinduet, før eksporten er færdig.';$('#expRunNote').classList.add('warn');ensureAC();try{await AC.resume();}catch(e){}
-  sel=null;renderProps();exporting=true;expCancelled=false;setRes(q);T=0;layout();renderTimeline();
+  sel=null;renderProps();exporting=true;expCancelled=false;expDown=null;let sc=q;
+  if(window.VideoEncoder){$('#expTxt').textContent='Finder en størrelse, computeren kan optage i…';showExp('run');const want=dimsFor(q);const enc=await findVEnc(q).catch(()=>null);if(enc&&enc.scale<q-1e-6){sc=enc.scale;expDown={from:`${want.w}×${want.h}`,to:`${enc.w}×${enc.h}`};logErr('Opløsning',`${expDown.from} understøttes ikke – bruger ${expDown.to}`);}
+    else if(!enc&&Math.max(want.w,want.h)>4096){sc=4096/Math.max(FMT().w,FMT().h);const d=dimsFor(sc);expDown={from:`${want.w}×${want.h}`,to:`${d.w}×${d.h}`};}}
+  setRes(sc);T=0;layout();renderTimeline();
   const c0=S.clips[0];if(c0&&c0.type==='video'){const v=media[c0.mediaId].el;v.currentTime=c0.in;await once(v,'seeked',3000).catch(()=>{});}
   draw(0);
   const vs=canvas.captureStream(30);const stream=new MediaStream([...vs.getVideoTracks(),...recDest.stream.getAudioTracks()]);
@@ -1165,14 +1171,14 @@ async function startExport_(){const q=parseFloat($('#expQ').value);expMode='clas
   const vbr=Math.round(clamp(canvas.width*canvas.height*30*0.2,4e6,50e6));try{rec=new MediaRecorder(stream,recMime?{mimeType:recMime,videoBitsPerSecond:vbr,audioBitsPerSecond:192000}:{});}catch(e){logErr('Klassisk eksport ('+(recMime||'standard')+')',e);try{recMime='';rec=new MediaRecorder(stream,{videoBitsPerSecond:vbr});lastExt=(rec.mimeType||'').includes('mp4')?'mp4':'webm';}catch(e2){vs.getTracks().forEach(t=>t.stop());return expFailed('Kunne ikke starte optagelsen',e2);}}
   rec.onerror=ev=>{logErr('Optagelse',ev.error||ev);expCancelled=false;recFailed=ev.error||new Error('optagelsen stoppede');finishExport();};recFailed=null;
   recChunks=[];rec.ondataavailable=e=>{if(e.data&&e.data.size)recChunks.push(e.data);};
-  rec.onstop=()=>{vs.getTracks().forEach(t=>t.stop());exporting=false;setRes(PREVIEW_RES);T=0;
+  rec.onstop=()=>{vs.getTracks().forEach(t=>t.stop());const outW=canvas.width,outH=canvas.height;exporting=false;setRes(PREVIEW_RES);T=0;
     if(expCancelled){hideModal();toast('Eksport afbrudt');refreshAll();return;}
     if(recFailed)return expFailed('Optagelsen stoppede',recFailed);
     lastBlob=new Blob(recChunks,{type:(rec.mimeType||recMime||'video/webm').split(';')[0]});
     if(!lastBlob.size)return expFailed('Klassisk eksport',new Error('videofilen blev tom (0 bytes)'));
     const v=$('#expVideo');if(v.src)URL.revokeObjectURL(v.src);v.src=URL.createObjectURL(lastBlob);
-    const F=FMT();$('#expInfo').textContent=`${lastExt.toUpperCase()} · ${Math.round(F.w*q/2)*2}×${Math.round(F.h*q/2)*2} · ${(lastBlob.size/1048576).toFixed(1)} MB`;
-    const n=$('#expNote');n.classList.add('hidden');n.classList.remove('warn');if(lastExt!=='mp4'){n.textContent='Din browser kunne kun lave WebM. YouTube tager imod WebM, men til TikTok og Instagram bør du eksportere fra en opdateret Chrome eller Edge, som laver MP4.';n.classList.remove('hidden');}
+    $('#expInfo').textContent=`${lastExt.toUpperCase()} · ${outW}×${outH} · ${(lastBlob.size/1048576).toFixed(1)} MB`;
+    const n=$('#expNote');n.classList.add('hidden');n.classList.remove('warn');downNote();if(lastExt!=='mp4'){n.textContent='Din browser kunne kun lave WebM. YouTube tager imod WebM, men til TikTok og Instagram bør du eksportere fra en opdateret Chrome eller Edge, som laver MP4.';n.classList.remove('hidden');}
     
     showExp('done');refreshAll();};
   expProgress(0);showExp('run');try{rec.start(500);}catch(e){vs.getTracks().forEach(t=>t.stop());return expFailed('Kunne ikke starte optagelsen',e);}playing=false;play();
@@ -1314,18 +1320,35 @@ async function fastCheck(){
   for(const id of au){const m=media[id];if(!m)continue;bytes=Math.max(bytes,m.file.size);secs+=isFinite(m.duration)?m.duration:0;}
   if(bytes>1.5e9||secs>3600)return{ok:false,why:'lydfilerne er for store til at blive blandet i hukommelsen'};
   return{ok:true};}
-async function pickVEnc(W,H){const mb=Math.ceil(W/16)*Math.ceil(H/16);const lv=mb<=3600?'1f':mb<=8192?'28':mb<=22080?'32':mb<=36864?'33':'34';const br=Math.round(clamp(W*H*30*0.2,4e6,50e6));
-  for(const c of['avc1.6400'+lv,'avc1.4d00'+lv,'avc1.42e0'+lv,'avc1.640034']){const cfg={codec:c,width:W,height:H,bitrate:br,framerate:30,avc:{format:'avc'}};try{if((await VideoEncoder.isConfigSupported(cfg)).supported)return cfg;}catch(e){}}return null;}
+/* Finder den største opløsning, som computerens video-encoder faktisk kan lave */
+function dimsFor(sc){const F=FMT();return{w:Math.round(F.w*sc/2)*2,h:Math.round(F.h*sc/2)*2};}
+function avcLevel(W,H){const mb=Math.ceil(W/16)*Math.ceil(H/16);for(const[l,c]of[[3600,'1f'],[8192,'28'],[22080,'32'],[36864,'33'],[139264,'3c']])if(mb<=l)return c;return null;}
+function vencCands(W,H){const lv=avcLevel(W,H);if(!lv)return[];const br=Math.round(clamp(W*H*30*0.2,4e6,60e6));const out=[];
+  for(const hw of['prefer-hardware','no-preference','prefer-software'])for(const pr of['6400','4d00','42e0'])out.push({codec:'avc1.'+pr+lv,width:W,height:H,bitrate:br,framerate:30,avc:{format:'avc'},hardwareAcceleration:hw});return out;}
+function trialEncode(cfg){return new Promise(res=>{let done=false,got=false,e=null;const fin=v=>{if(done)return;done=true;try{if(e&&e.state!=='closed')e.close();}catch(x){}res(v);};
+  try{e=new VideoEncoder({output:()=>{got=true;},error:()=>fin(false)});e.configure(cfg);const c=document.createElement('canvas');c.width=cfg.width;c.height=cfg.height;const x=c.getContext('2d');x.fillStyle='#123';x.fillRect(0,0,c.width,c.height);
+    const f=new VideoFrame(c,{timestamp:0,duration:33333});e.encode(f,{keyFrame:true});f.close();e.flush().then(()=>fin(got),()=>fin(false));}catch(x){fin(false);}setTimeout(()=>fin(false),10000);});}
+const vencCache=new Map();
+async function vencFor(W,H,trial){const k=W+'x'+H+(trial?'t':'');if(vencCache.has(k))return vencCache.get(k);let found=null;
+  for(const cfg of vencCands(W,H)){let ok=false;try{ok=(await VideoEncoder.isConfigSupported(cfg)).supported;}catch(e){}if(!ok)continue;if(!trial||await trialEncode(cfg)){found=cfg;break;}}
+  vencCache.set(k,found);return found;}
+function scaleSteps(q){const F=FMT(),mx=Math.max(F.w,F.h);const st=[q,4096/mx,3840/mx,1.3333,2560/mx,1,0.6667,0.5].filter(x=>x>0&&x<=q+1e-6);return[...new Set(st.map(x=>+x.toFixed(4)))].sort((a,b)=>b-a);}
+async function findVEnc(q){if(!window.VideoEncoder)return null;for(const sc of scaleSteps(q)){const{w,h}=dimsFor(sc);if(w<160||h<160)break;const cfg=await vencFor(w,h,true);if(cfg)return{cfg,scale:sc,w,h};}return null;}
+let expDown=null;
+function downNote(){const n=$('#expNote');if(!expDown)return;n.textContent=`Din computer kan ikke lave video i ${expDown.from}, så videoen er lavet i ${expDown.to} i stedet – den største størrelse, computerens video-encoder kan klare.`;n.classList.remove('hidden');}
 async function pickAEnc(){for(const cfg of[{codec:'mp4a.40.2',sampleRate:48000,numberOfChannels:2,bitrate:192000},{codec:'opus',sampleRate:48000,numberOfChannels:2,bitrate:160000}]){try{if((await AudioEncoder.isConfigSupported(cfg)).supported)return cfg;}catch(e){}}return null;}
 let expMode='classic',fastP=null,lastFastInfo=null;
 async function fastExport(q){try{await fastExport_(q);}catch(e){logErr('Hurtig eksport',e);expFailed('Eksport',e);}}
 async function fastExport_(q){
-  const t0=performance.now();if(playing)pause();sel=null;renderProps();exporting=true;expCancelled=false;expMode='fast';setRes(q);layout();renderTimeline();
-  $('#expRunNote').textContent='Hurtig eksport: videoen regnes ud billede for billede.';$('#expRunNote').classList.remove('warn');$('#expBar').style.width='0%';$('#expTxt').textContent='Blander lyden…';showExp('run');
+  const t0=performance.now();if(playing)pause();sel=null;renderProps();exporting=true;expCancelled=false;expMode='fast';
+  $('#expRunNote').textContent='Hurtig eksport: videoen regnes ud billede for billede.';$('#expRunNote').classList.remove('warn');$('#expBar').style.width='0%';$('#expTxt').textContent='Finder den bedste video-encoder…';showExp('run');
+  const want=dimsFor(q),enc=await findVEnc(q);if(!enc)throw new Error(`computerens video-encoder kan ikke lave H.264-video i ${want.w}×${want.h} eller mindre`);
+  expDown=enc.scale<q-1e-6?{from:`${want.w}×${want.h}`,to:`${enc.w}×${enc.h}`}:null;if(expDown)logErr('Opløsning',`${expDown.from} understøttes ikke – bruger ${expDown.to}`);
+  setRes(enc.scale);layout();renderTimeline();$('#expTxt').textContent='Blander lyden…';
   const W=canvas.width,H=canvas.height,fps=30,D=totalDur(),N=Math.max(1,Math.ceil(D*fps-1e-6));const srcs=new Map();let venc=null,aenc=null,err=null,out=null,acodec='';
   const fail=e=>{if(!err)err=e||new Error('encoder');};const pf={mix:0,dec:0,draw:0,enc:0};let p0;
   try{
-    p0=performance.now();const mix=await mixAudio(D);pf.mix=performance.now()-p0;const vcfg=await pickVEnc(W,H),acfg=await pickAEnc();if(!vcfg||!acfg)throw new Error('ingen encoder');acodec=acfg.codec;
+    p0=performance.now();const mix=await mixAudio(D);pf.mix=performance.now()-p0;const vcfg=enc.cfg,acfg=await pickAEnc();if(!acfg)throw new Error('browseren har ingen lyd-encoder (hverken AAC eller Opus)');acodec=acfg.codec;lastFastInfo={encoder:vcfg.codec+' '+vcfg.hardwareAcceleration,size:enc.w+'x'+enc.h};
     out=new MP4Out(W,H,fps,acodec);
     venc=new VideoEncoder({output:(c,meta)=>{try{out.addVideo(c,meta);}catch(e){fail(e);}},error:fail});venc.configure(vcfg);
     aenc=new AudioEncoder({output:(c,meta)=>{try{out.addAudio(c,meta);}catch(e){fail(e);}},error:fail});aenc.configure(acfg);
@@ -1348,11 +1371,11 @@ async function fastExport_(q){
   FAST=null;exporting=false;setRes(PREVIEW_RES);T=0;
   if(expCancelled){hideModal();toast('Eksport afbrudt');refreshAll();return;}
   let blob=null;if(!err){try{blob=out.finish();}catch(e){err=e;}}
-  if(err){lastFastInfo={error:errText(err).split('\n')[0]};logErr('Hurtig eksport',err);refreshAll();toast('Hurtig eksport lykkedes ikke – prøver den klassiske eksport i stedet. Se ⚠ Fejllog for detaljer.',true);return startExport();}
-  const secs=(performance.now()-t0)/1000;lastFastInfo={secs,speed:D/secs,frames:N,acodec,vcodec:'',pf};
+  if(err){lastFastInfo=Object.assign(lastFastInfo||{},{error:errText(err).split('\n')[0]});logErr('Hurtig eksport',err);refreshAll();toast('Hurtig eksport lykkedes ikke – prøver den klassiske eksport i stedet. Se ⚠ Fejllog for detaljer.',true);return startExport();}
+  const secs=(performance.now()-t0)/1000;lastFastInfo={secs,speed:D/secs,frames:N,acodec,vcodec:enc.cfg.codec+' '+enc.cfg.hardwareAcceleration,size:W+'x'+H,pf};
   lastBlob=blob;lastExt='mp4';const v=$('#expVideo');if(v.src)URL.revokeObjectURL(v.src);v.src=URL.createObjectURL(lastBlob);
   $('#expInfo').textContent=`MP4 · ${W}×${H} · ${(lastBlob.size/1048576).toFixed(1)} MB · lavet på ${secs<60?secs.toFixed(0)+' sek':fmt(secs)+' min'} (${(D/secs).toFixed(1).replace('.',',')}× hastighed)`;
-  const n=$('#expNote');n.classList.add('hidden');n.classList.remove('warn');if(acodec==='opus'){n.textContent='Din browser kunne ikke lave AAC-lyd, så lyden er gemt som Opus. Nogle platforme og afspillere kan ikke læse det – brug den klassiske eksport, hvis lyden mangler.';n.classList.remove('hidden');}
+  const n=$('#expNote');n.classList.add('hidden');n.classList.remove('warn');downNote();if(acodec==='opus'){n.textContent=(expDown?n.textContent+' ':'')+'Din browser kunne ikke lave AAC-lyd, så lyden er gemt som Opus. Nogle platforme og afspillere kan ikke læse det – brug den klassiske eksport, hvis lyden mangler.';n.classList.remove('hidden');}
   
   showExp('done');refreshAll();}
 
