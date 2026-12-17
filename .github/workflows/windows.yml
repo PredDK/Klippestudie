@@ -1,0 +1,64 @@
+name: Byg Windows-program
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'index.html'
+      - 'desktop/**'
+      - '.github/workflows/windows.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Hent FFmpeg (med NVIDIA NVENC, AMD AMF og Intel QSV)
+        shell: pwsh
+        run: |
+          $url = "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip"
+          Invoke-WebRequest $url -OutFile ffmpeg.zip
+          Expand-Archive ffmpeg.zip -DestinationPath ffx
+          $dir = Get-ChildItem ffx -Directory | Select-Object -First 1
+          New-Item -ItemType Directory -Force desktop/ffmpeg | Out-Null
+          Copy-Item "$($dir.FullName)/bin/ffmpeg.exe" desktop/ffmpeg/
+          Copy-Item "$($dir.FullName)/LICENSE.txt" desktop/ffmpeg/LICENSE-ffmpeg.txt -ErrorAction SilentlyContinue
+          & desktop/ffmpeg/ffmpeg.exe -hide_banner -version | Select-Object -First 1
+          & desktop/ffmpeg/ffmpeg.exe -hide_banner -encoders | Select-String "nvenc|amf|qsv"
+
+      - name: Sæt versionsnummer
+        working-directory: desktop
+        run: npm version "1.0.${{ github.run_number }}" --no-git-tag-version
+
+      - name: Installer og byg installationsfilen
+        working-directory: desktop
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: |
+          npm install --no-audit --no-fund
+          npm run dist
+
+      - name: Gem installationsfilen
+        uses: actions/upload-artifact@v4
+        with:
+          name: Klippestudie-Setup
+          path: desktop/dist/*.exe
+
+      - name: Udgiv under Releases
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $v = "1.0.${{ github.run_number }}"
+          $exe = Get-ChildItem desktop/dist/*.exe | Select-Object -First 1
+          $notes = "Windows-program til Klippestudie. Hent Klippestudie-Setup-$v.exe nedenfor og kør den.`n`nWindows viser en advarsel, fordi programmet ikke er signeret: klik 'Flere oplysninger' og derefter 'Kør alligevel'.`n`nBygget fra commit ${{ github.sha }}."
+          gh release create "v$v" "$($exe.FullName)" --title "Klippestudie $v" --notes "$notes" --latest

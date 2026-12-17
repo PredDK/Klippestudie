@@ -12,6 +12,29 @@ Hele programmet ligger i én fil, `index.html`. Videoerne bliver behandlet lokal
 
 Du kan også lægge den på GitHub Pages. Gå til **Settings → Pages**, og vælg branchen `main` som kilde. Så kan editoren åbnes fra et link.
 
+## Windows-program med grafikkort
+
+Klippestudie findes også som et rigtigt Windows-program. Det bruger grafikkortet (NVIDIA NVENC, AMD AMF eller Intel Quick Sync) gennem FFmpeg til at lave den færdige video, og det kan lave H.264, HEVC og AV1, også bredere end 4096 pixels.
+
+**Sådan installerer du det**
+
+1. Gå til **Releases** til højre på GitHub-siden, og hent den nyeste `Klippestudie-Setup-….exe`.
+2. Kør filen. Windows viser en advarsel, fordi programmet ikke er signeret: klik **Flere oplysninger** og derefter **Kør alligevel**.
+3. Åbn Klippestudie fra skrivebordet eller startmenuen.
+
+I programmet står der øverst, hvilket grafikkort og hvilken encoder der bruges. Videoer gemmes direkte på disken, og projektet gemmes automatisk ligesom i browseren.
+
+Installationsfilen bygges automatisk af GitHub Actions, hver gang `index.html` eller mappen `desktop/` ændres. Koden til programmet ligger i `desktop/`.
+
+**Selv bygge programmet**
+
+```
+cd desktop
+npm install
+npm start       # kør programmet (læg ffmpeg.exe i desktop/ffmpeg/)
+npm run dist    # lav installationsfilen i desktop/dist/
+```
+
 ## Funktioner
 
 - **Tidslinje:** du kan trimme, dele (S), ændre rækkefølgen, ændre hastigheden og klippe start og slut til afspilningshovedet (Q og W).

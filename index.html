@@ -159,6 +159,7 @@ kbd{background:var(--panel3);border:1px solid #3a3d4d;border-bottom-width:2px;bo
 #errModal{position:fixed;inset:0;background:#000b;display:grid;place-items:center;z-index:90}
 #errTxt{width:100%;height:260px;font:12px/1.4 'Roboto Mono',monospace;white-space:pre;resize:vertical}
 #restore{position:fixed;inset:0;background:#000c;display:grid;place-items:center;z-index:70}
+#gpuChip{font-size:11.5px;padding:4px 9px;border-radius:20px;background:#0b7458;border:1px solid #10b981;white-space:nowrap;max-width:360px;overflow:hidden;text-overflow:ellipsis}#gpuChip.warn{background:#78350f;border-color:#f59e0b}html.desktop #gpuChip{display:inline-block}
 #saveInfo{color:#6ee7b7;min-width:62px;text-align:right}#saveInfo.err{color:#fbbf24}#newB.arm{background:#7f1d1d;border-color:#991b1b}
 .ovv{background:#1d4ed8}
 #modal{position:fixed;inset:0;background:#000a;display:grid;place-items:center;z-index:40}
@@ -183,6 +184,7 @@ kbd{background:var(--panel3);border:1px solid #3a3d4d;border-bottom-width:2px;bo
     <div class="tsec"><button id="undoB" title="Fortryd (Ctrl+Z)">↶ Fortryd</button><button id="redoB" title="Gentag (Ctrl+Y)">↷</button></div>
     <div class="tsec"><label for="safeSel">Sikre zoner</label><select id="safeSel" style="width:108px" title="Viser hvor platformen dækker billedet med knapper og tekst. Kommer ikke med i videoen."><option value="off">Fra</option><option value="tiktok">TikTok</option><option value="reels">Reels</option><option value="shorts">Shorts</option><option value="all">Alle tre</option></select></div>
     <div class="grow"></div>
+    <span class="chip hidden" id="gpuChip"></span>
     <span class="mut small" id="projInfo"></span>
     <span class="small" id="saveInfo" title="Projektet gemmes automatisk i denne browser"></span>
     <button id="newB" title="Ryd alt og start forfra">Nyt projekt</button>
@@ -267,8 +269,9 @@ kbd{background:var(--panel3);border:1px solid #3a3d4d;border-bottom-width:2px;bo
     <div class="field"><label>Format</label><div id="expFmt" style="font-weight:600"></div></div>
     <div class="field"><label>Kvalitet</label><select id="expQ"></select></div>
     <p class="mut small" id="expQNote" style="margin-top:-2px"></p>
+    <div id="deskOpts" class="hidden"><div class="two"><div class="field"><label>Videoformat</label><select id="expCodec"></select></div><div class="field"><label>Kvalitet / filstørrelse</label><select id="expCQ"><option value="high">Høj kvalitet</option><option value="normal" selected>Normal</option><option value="small">Lille fil</option></select></div></div></div>
     <p class="note" id="expMethod"></p>
-    <label class="chk hidden" id="expClassicL" style="margin-top:8px"><input type="checkbox" id="expClassic"> Brug den klassiske eksport i realtid i stedet</label>
+    <label class="chk hidden" id="expClassicL" style="margin-top:8px"><input type="checkbox" id="expClassic"><span> Brug den klassiske eksport i realtid i stedet</span></label>
     <div class="row"><button id="expClose1">Annuller</button><button class="pri" id="expGo">Start eksport</button></div>
   </div>
   <div id="expRun" class="hidden">
@@ -389,8 +392,8 @@ const ERR_RE=/kunne ikke|lykkedes ikke|understøtte|kræver|fejl|mislyk/i;
 function errText(e){if(!e)return'ukendt fejl';if(typeof e==='string')return e;const p=[];if(e.name&&e.name!=='Error')p.push(e.name);if(e.code!==undefined&&typeof e.code!=='number')p.push(String(e.code));if(e.message)p.push(e.message);let t=p.join(': ')||String(e);if(e.stack)t+='\n'+String(e.stack).split('\n').slice(1,4).join('\n');return t;}
 function logErr(where,e){const msg=errText(e);ERRLOG.push(`[${new Date().toLocaleTimeString('da-DK')}] ${where}: ${msg}`);if(ERRLOG.length>60)ERRLOG.shift();const b=$('#errB');if(b){b.textContent=`⚠ Fejllog (${ERRLOG.length})`;b.classList.remove('hidden');}console.warn(where,e);}
 let toastT=0;function toast(m,err){const t=$('#toast');err=err||ERR_RE.test(m);t.textContent=m+(err?'  ✕':'');t.classList.toggle('err',!!err);t.classList.add('on');clearTimeout(toastT);if(err)logErr('Besked',m);toastT=setTimeout(()=>t.classList.remove('on'),err?15000:2600);}
-function diagInfo(){const F=FMT();const ua=navigator.userAgent;const vids=Object.values(media).filter(m=>m.type==='video').map(m=>`${m.name} (${m.w}×${m.h}, ${fmt(m.duration)}, ${(m.file.size/1048576).toFixed(1)} MB${m._trk?', '+m._trk.codec:m._trk===null?', kan ikke læses billede for billede':''})`);
-  return [`Browser: ${ua}`,`Visning: ${inFrame?'indlejret (fx i Claude)':'egen side'} · gem-funktion: ${DL?'ja':'nej'}`,`Format: ${F.w}×${F.h} · længde ${fmt(totalDur())} · klip ${S.clips.length} · lag ${S.overlays.length} · lydspor ${S.audios.length}`,`WebCodecs: ${window.VideoEncoder?'ja':'nej'} · MediaRecorder: ${window.MediaRecorder?'ja':'nej'}`,...(lastFastInfo?[`Sidste hurtige eksport: ${JSON.stringify(lastFastInfo)}`]:[]),...vids.map(v=>'Video: '+v)].join('\n');}
+function diagInfo(){const F=FMT();const deskL=DESK?[`Windows-program ${DESK.version||''} · FFmpeg: ${deskEnc?(deskEnc.ok?deskEnc.version:'fejl: '+deskEnc.error):'tjekkes'} · grafikkort: ${deskEnc&&deskEnc.gpu||'ukendt'} · encodere: ${deskEnc&&deskEnc.codecs?Object.values(deskEnc.codecs).map(c=>c.name).join(', '):'-'}`]:[];const ua=navigator.userAgent;const vids=Object.values(media).filter(m=>m.type==='video').map(m=>`${m.name} (${m.w}×${m.h}, ${fmt(m.duration)}, ${(m.file.size/1048576).toFixed(1)} MB${m._trk?', '+m._trk.codec:m._trk===null?', kan ikke læses billede for billede':''})`);
+  return [...deskL,`Browser: ${ua}`,`Visning: ${inFrame?'indlejret (fx i Claude)':'egen side'} · gem-funktion: ${DL?'ja':'nej'}`,`Format: ${F.w}×${F.h} · længde ${fmt(totalDur())} · klip ${S.clips.length} · lag ${S.overlays.length} · lydspor ${S.audios.length}`,`WebCodecs: ${window.VideoEncoder?'ja':'nej'} · MediaRecorder: ${window.MediaRecorder?'ja':'nej'}`,...(lastFastInfo?[`Sidste hurtige eksport: ${JSON.stringify(lastFastInfo)}`]:[]),...vids.map(v=>'Video: '+v)].join('\n');}
 function showErrLog(){const txt=(ERRLOG.length?ERRLOG.join('\n\n'):'Ingen fejl registreret endnu.')+'\n\n— Teknisk info —\n'+diagInfo();$('#errTxt').value=txt;$('#errModal').classList.remove('hidden');}
 window.addEventListener('error',e=>logErr('Programfejl',e.error||e.message));
 window.addEventListener('unhandledrejection',e=>logErr('Programfejl',e.reason));
@@ -1150,13 +1153,14 @@ function updQNote(){const q=parseFloat($('#expQ').value),F=FMT(),sh=srcShort(),o
 $('#expQ').onchange=updQNote;
 $('#exportB').onclick=()=>{if(playing)pause();if(totalDur()<=0)return toast('Tilføj noget til tidslinjen først');if(!window.MediaRecorder||!canvas.captureStream)return toast('Din browser understøtter ikke eksport – brug Chrome eller Edge');const F=FMT();$('#expFmt').textContent=`${F.label} · ${fmt(totalDur())}`;
   const sh=srcShort();const def=sh>=2000?2:sh>=1400?1.3333:1;
-  $('#expQ').innerHTML=QUAL.map(([q,n])=>`<option value="${q}"${q===def?' selected':''}>${n} – ${Math.round(F.w*q/2)*2}×${Math.round(F.h*q/2)*2}</option>`).join('');updQNote();showExp('setup');
-  if(window.VideoEncoder)(async()=>{const sel_=$('#expQ');let firstOk=null;for(const o of[...sel_.options]){const q=+o.value,{w,h}=dimsFor(q);const ok=await vencFor(w,h,false);if(!ok){o.textContent+=' – kan ikke laves på denne PC';}else if(firstOk===null)firstOk=o.value;}
+  $('#expQ').innerHTML=QUAL.map(([q,n])=>`<option value="${q}"${q===def?' selected':''}>${n} – ${Math.round(F.w*q/2)*2}×${Math.round(F.h*q/2)*2}</option>`).join('');updQNote();showExp('setup');$('#expSave').textContent='⬇ Gem video';deskLast=null;$('#deskOpts').classList.add('hidden');$('#expClassicL').querySelector('span').textContent=' Brug den klassiske eksport i realtid i stedet';
+  if(window.VideoEncoder&&!deskReady())(async()=>{const sel_=$('#expQ');let firstOk=null;for(const o of[...sel_.options]){const q=+o.value,{w,h}=dimsFor(q);const ok=await vencFor(w,h,false);if(!ok){o.textContent+=' – kan ikke laves på denne PC';}else if(firstOk===null)firstOk=o.value;}
     if(firstOk!==null){const cur=sel_.selectedOptions[0];if(cur&&cur.textContent.includes('kan ikke laves'))sel_.value=firstOk;}updQNote();})();
   $('#expMethod').textContent='Tjekker om hurtig eksport kan bruges…';$('#expClassicL').classList.add('hidden');$('#expClassic').checked=false;
-  const fp=fastP=fastCheck().catch(e=>{logErr('Tjek af hurtig eksport',e);return{ok:false,why:'filerne ikke kunne læses'};});fp.then(r=>{if(fp!==fastP)return;if(r.ok){$('#expMethod').innerHTML='⚡ <b>Hurtig eksport</b> bruges. Videoen regnes ud billede for billede i stedet for at blive optaget, mens den afspilles.';$('#expClassicL').classList.remove('hidden');}else $('#expMethod').textContent=`Den klassiske eksport i realtid bruges, fordi ${r.why}. Den tager lige så lang tid som videoen, og fanen skal være åben og synlig imens.`;});};
+  const fp=fastP=fastCheck().catch(e=>{logErr('Tjek af hurtig eksport',e);return{ok:false,why:'filerne ikke kunne læses'};});fp.then(r=>{if(fp!==fastP||deskReady())return;if(r.ok){$('#expMethod').innerHTML='⚡ <b>Hurtig eksport</b> bruges. Videoen regnes ud billede for billede i stedet for at blive optaget, mens den afspilles.';$('#expClassicL').classList.remove('hidden');}else $('#expMethod').textContent=`Den klassiske eksport i realtid bruges, fordi ${r.why}. Den tager lige så lang tid som videoen, og fanen skal være åben og synlig imens.`;});
+  if(DESK)deskSetup();};
 $('#expClose1').onclick=hideModal;$('#expFailClose').onclick=hideModal;$('#expFailLog').onclick=()=>{showErrLog();};$('#expFailRetry').onclick=()=>$('#exportB').click();$('#expClose2').onclick=()=>{hideModal();$('#expVideo').pause();};
-$('#expGo').onclick=async()=>{const q=parseFloat($('#expQ').value);const b=$('#expGo');b.disabled=true;let r={ok:false};try{if(fastP)r=await fastP;}catch(e){}b.disabled=false;if(r.ok&&!$('#expClassic').checked)fastExport(q);else startExport();};$('#expCancel').onclick=()=>{expCancelled=true;if(expMode==='classic')finishExport();};
+$('#expGo').onclick=async()=>{const q=parseFloat($('#expQ').value);if(deskReady()&&!$('#expClassic').checked){desktopExport(q);return;}const b=$('#expGo');b.disabled=true;let r={ok:false};try{if(fastP)r=await fastP;}catch(e){}b.disabled=false;if(r.ok&&!$('#expClassic').checked)fastExport(q);else startExport();};$('#expCancel').onclick=()=>{expCancelled=true;if(expMode==='classic')finishExport();};
 function expProgress(f){$('#expBar').style.width=(f*100).toFixed(1)+'%';$('#expTxt').textContent=`${Math.floor(f*100)}% · ${fmt(T)} af ${fmt(totalDur())}`;}
 async function startExport(){try{await startExport_();}catch(e){expFailed('Klassisk eksport',e);}}
 async function startExport_(){const q=parseFloat($('#expQ').value);expMode='classic';$('#expRunNote').textContent='Skift ikke fane, og minimer ikke vinduet, før eksporten er færdig.';$('#expRunNote').classList.add('warn');ensureAC();try{await AC.resume();}catch(e){}
@@ -1188,7 +1192,7 @@ const inFrame=(()=>{try{return window.top!==window;}catch(e){return true;}})();
 async function getDL(){if(DL)return DL;try{if(window.claude&&window.claude.use)DL=await Promise.race([window.claude.use('downloads'),new Promise(r=>setTimeout(()=>r(null),4000))]);}catch(e){DL=null;}return DL;}
 function saveMsg(html,warn){const n=$('#expNote');n.innerHTML=html;n.classList.toggle('warn',!!warn);n.classList.remove('hidden');}
 function expName(){return `video-${S.format.replace(':','x')}-${new Date().toISOString().slice(0,10)}.${lastExt}`;}
-$('#expSave').onclick=async()=>{if(!lastBlob)return;const name=expName(),b=$('#expSave');b.disabled=true;const old=b.textContent;b.textContent='Gemmer…';let why='';
+$('#expSave').onclick=async()=>{if(DESK&&deskLast&&expMode==='desk'){DESK.showInFolder(deskLast);return;}if(!lastBlob)return;const name=expName(),b=$('#expSave');b.disabled=true;const old=b.textContent;b.textContent='Gemmer…';let why='';
   try{
     // 1) Inde i Claude: platformens egen gem-funktion
     const dl=await getDL();
@@ -1423,6 +1427,109 @@ async function fastExport_(q){
   
   showExp('done');refreshAll();}
 
+/* ================= WINDOWS-PROGRAM: eksport med FFmpeg på grafikkortet ================= */
+const DESK=window.klippestudieDesktop||null;
+let deskEnc=null,deskJob=null,deskOut=null,deskLast=null,deskWav=null;
+const DQUAL={high:{h264:18,hevc:20,av1:24},normal:{h264:22,hevc:24,av1:29},small:{h264:26,hevc:28,av1:34}};
+const DCODECS=[['h264','H.264 – virker overalt, bedst til sociale medier'],['hevc','HEVC / H.265 – mindre filer, op til 8K'],['av1','AV1 – mindste filer, nyeste format']];
+function deskReady(){return !!(DESK&&deskEnc&&deskEnc.ok&&Object.keys(deskEnc.codecs).length);}
+function deskChip(){const c=$('#gpuChip');if(!c)return;if(!deskEnc){c.textContent='Tjekker grafikkort…';c.className='chip';return;}
+  if(!deskReady()){c.textContent='⚠ FFmpeg mangler – bruger browserens eksport';c.className='chip warn';c.title=deskEnc.error||'';return;}
+  const h=deskEnc.codecs.h264||deskEnc.codecs.hevc||deskEnc.codecs.av1;const gpu=(deskEnc.gpu||'').split(',')[0];
+  c.textContent=h.hw?`🚀 ${gpu?gpu+' · ':''}${h.label}`:'⚠ Ingen grafikkort-encoder – bruger processoren';c.className='chip'+(h.hw?'':' warn');
+  c.title=`FFmpeg ${deskEnc.version}\n`+Object.entries(deskEnc.codecs).map(([k,v])=>`${k}: ${v.name}`).join('\n');}
+if(DESK){document.documentElement.classList.add('desktop');
+  DESK.detectEncoders().then(r=>{deskEnc=r;deskChip();if(!r.ok)logErr('FFmpeg',r.error||'kunne ikke startes');
+    else{const hw=Object.values(r.codecs).some(c=>c.hw);if(!hw)logErr('Grafikkort',`ingen grafikkort-encoder virkede. Testede: ${r.tested.map(t=>t.name+(t.ok?' ok':' – '+t.err)).join(' | ')}`);}
+    if(!$('#modal').classList.contains('hidden')&&!$('#expSetup').classList.contains('hidden'))deskSetup();},e=>{deskEnc={ok:false,error:errText(e)};deskChip();logErr('FFmpeg',e);});}
+function deskEncFor(codec,w,h){let E=deskEnc.codecs[codec],note='';
+  if(codec==='h264'&&E&&E.hw&&Math.max(w,h)>4096){if(deskEnc.codecs.hevc){note=`H.264 kan højst være 4096 pixels bred på grafikkortet, så videoen laves i HEVC i stedet.`;codec='hevc';E=deskEnc.codecs.hevc;}else note='H.264 kan højst være 4096 pixels bred på grafikkortet.';}
+  return{codec,E,note};}
+function deskMethodText(){if(!deskReady())return;const q=parseFloat($('#expQ').value),{w,h}=dimsFor(q);const r=deskEncFor($('#expCodec').value,w,h);
+  if(!r.E){$('#expMethod').textContent='Det valgte videoformat kan ikke laves på denne PC.';return;}
+  $('#expMethod').innerHTML=(r.E.hw?`🚀 <b>Eksport med grafikkortet</b> (${esc(r.E.label)}, ${esc(r.E.name)}).`:`<b>Eksport med processoren</b> (${esc(r.E.name)}) – der blev ikke fundet nogen grafikkort-encoder til dette format.`)+` Videoen gemmes direkte på din disk – du vælger selv hvor.${r.note?'<br>'+esc(r.note):''}`;}
+function deskSetup(){if(!DESK)return;const box=$('#deskOpts');
+  if(!deskEnc){box.classList.add('hidden');$('#expMethod').textContent='Tjekker grafikkortet…';return;}
+  if(!deskReady()){box.classList.add('hidden');return;}
+  box.classList.remove('hidden');const cs=$('#expCodec'),cur=cs.value||'h264';
+  cs.innerHTML=DCODECS.map(([k,n])=>{const E=deskEnc.codecs[k];return `<option value="${k}"${E?'':' disabled'}>${n}${E?(E.hw?'':' (processor)'):' – ikke muligt'}</option>`;}).join('');
+  cs.value=deskEnc.codecs[cur]?cur:(Object.keys(deskEnc.codecs)[0]);
+  // grafikkortet har ikke browserens grænser: fjern advarsler om dem
+  for(const o of $('#expQ').options)o.textContent=o.textContent.replace(' – kan ikke laves på denne PC','');
+  $('#expQNote').textContent='';$('#expClassicL').querySelector('span').textContent=' Brug browserens eksport i stedet (langsommere)';$('#expClassicL').classList.remove('hidden');
+  deskMethodText();}
+function deskEncArgs(name,cq){cq=String(cq);
+  if(/_nvenc$/.test(name))return['-c:v',name,'-preset','p5','-tune','hq','-rc','vbr','-cq',cq,'-b:v','0','-g','60',...(name==='h264_nvenc'?['-profile:v','high']:name==='hevc_nvenc'?['-profile:v','main']:[])];
+  if(/_amf$/.test(name))return['-c:v',name,'-quality','quality','-rc','cqp','-qp_i',cq,'-qp_p',cq,...(name==='av1_amf'?[]:['-qp_b',cq])];
+  if(/_qsv$/.test(name))return['-c:v',name,'-preset','slower','-global_quality',cq];
+  if(name==='libx264')return['-c:v','libx264','-preset','medium','-crf',cq];
+  if(name==='libx265')return['-c:v','libx265','-preset','medium','-crf',cq];
+  if(name==='libsvtav1')return['-c:v','libsvtav1','-preset','8','-crf',cq];
+  return['-c:v',name];}
+class SeekSrc{constructor(m){const el=this.el=document.createElement('video');el.muted=true;el.preload='auto';el.playsInline=true;el.src=m.url;$('#hiddenMedia').append(el);this.ready=once(el,'loadeddata',30000).catch(()=>{});}
+  async frameAt(sec){await this.ready;const el=this.el;if(this.abort)throw this.abort;if(Math.abs(el.currentTime-sec)>0.001||el.readyState<2){el.currentTime=sec;await once(el,'seeked',20000);}return el;}
+  close(){try{this.el.removeAttribute('src');this.el.load();this.el.remove();}catch(e){}}}
+/* læser de færdige billeder ud af lærredet – helst asynkront, så grafikkortet kan tegne næste billede imens */
+async function deskReader(W,H){
+  if(window.VideoFrame){try{const vf=new VideoFrame(canvas,{timestamp:0});const buf=new Uint8Array(W*H*4);
+      for(const [opt,pf] of[[{format:'RGBA'},'rgba'],[{format:'BGRA'},'bgra'],[undefined,null]]){try{const lay=await vf.copyTo(buf,opt);const fmt=pf||({RGBA:'rgba',RGBX:'rgba',BGRA:'bgra',BGRX:'bgra'})[vf.format];
+          if(fmt&&lay&&lay[0]&&lay[0].offset===0&&lay[0].stride===W*4){vf.close();return{mode:'vf',pix:fmt,opt};}}catch(e){}}
+      vf.close();}catch(e){}}
+  return{mode:'img',pix:'rgba'};}
+async function desktopExport(q){try{await desktopExport_(q);}catch(e){if(deskJob){try{DESK.kill(deskJob);}catch(x){}deskJob=null;}if(deskOut){DESK.removeFile(deskOut);deskOut=null;}if(deskWav){DESK.removeFile(deskWav);deskWav=null;}expFailed('Eksport med grafikkortet',e);}}
+async function desktopExport_(q){
+  const want=dimsFor(q);const sel_=deskEncFor($('#expCodec').value,want.w,want.h);let {E,note}=sel_;const codec=sel_.codec;if(!E)throw new Error('dette videoformat kan ikke laves på denne PC');
+  let sc=q;if(codec==='h264'&&E.hw&&Math.max(want.w,want.h)>4096){sc=4096/Math.max(FMT().w,FMT().h);}
+  lastExt='mp4';const outPath=await DESK.saveDialog(expName());if(!outPath)return;deskOut=outPath;
+  const cq=(DQUAL[$('#expCQ').value]||DQUAL.normal)[codec];
+  const t0=performance.now();if(playing)pause();sel=null;renderProps();exporting=true;expCancelled=false;expMode='desk';expDown=null;lastBlob=null;deskLast=null;
+  $('#expRunNote').textContent=(E.hw?`Grafikkortet laver videoen med ${E.label} (${E.name}).`:`Processoren laver videoen med ${E.name}.`)+` Den gemmes i ${outPath}`;$('#expRunNote').classList.remove('warn');$('#expBar').style.width='0%';showExp('run');
+  setRes(sc);layout();renderTimeline();
+  const W=canvas.width,H=canvas.height,fps=30,D=totalDur(),N=Math.max(1,Math.ceil(D*fps-1e-6));
+  const el=()=>{const s=Math.floor((performance.now()-t0)/1000);return s<60?s+' sek':Math.floor(s/60)+' min '+String(s%60).padStart(2,'0')+' sek';};
+  let stage='';const beat=t=>{stage=t;$('#expTxt').textContent=`${t} · ${el()}`;};
+  const srcs=new Map();
+  const getSrc=async(key,m)=>{let s=srcs.get(key);if(s)return s;
+    if(m._trk===undefined){try{m._trk=await demuxMP4(m.file);}catch(e){m._trk=null;}}
+    let ok=false;if(m._trk&&window.VideoDecoder){try{ok=(await VideoDecoder.isConfigSupported({codec:m._trk.codec,codedWidth:m._trk.cw,codedHeight:m._trk.ch,description:m._trk.description})).supported;}catch(e){}}
+    if(!ok)logErr('Afkodning',`${m.name} kan ikke afkodes billede for billede, så den spoles i stedet (langsommere)`);
+    s=ok?new FrameSrc(m._trk,m.w,m.h):new SeekSrc(m);srcs.set(key,s);return s;};
+  const timeout=(p,ms,what)=>Promise.race([p,new Promise((_,rj)=>setTimeout(()=>rj(new Error(`${what} gik i stå`)),ms))]);
+  try{
+    beat('Henter lyden');const mix=await mixAudio(D,beat);
+    beat('Gemmer lyden');deskWav=DESK.writeTemp('lyd.wav',new Uint8Array(wavFromBuffer(mix)));
+    draw(0);const rd=await deskReader(W,H);
+    const args=['-hide_banner','-nostats','-loglevel','warning','-y',
+      '-f','rawvideo','-pix_fmt',rd.pix,'-s',`${W}x${H}`,'-framerate',String(fps),'-i','pipe:0','-i',deskWav,
+      '-map','0:v:0','-map','1:a:0','-vf','scale=out_color_matrix=bt709:out_range=tv,format=yuv420p',
+      ...deskEncArgs(E.name,cq),...(codec==='hevc'?['-tag:v','hvc1']:[]),...(E.name==='libx265'?['-x265-params','log-level=error']:[]),
+      '-color_primaries','bt709','-color_trc','bt709','-colorspace','bt709','-color_range','tv',
+      '-c:a','aac','-b:a','192k','-ar','48000','-t',D.toFixed(3),'-movflags','+faststart',outPath];
+    logErr('Eksport startet',`${E.name} · ${W}×${H} · ${fmt(D)} · aflæsning: ${rd.mode}/${rd.pix}`);
+    deskJob=DESK.startEncode(args);FAST=new Map();
+    const bufs=[new Uint8Array(W*H*4),new Uint8Array(W*H*4)];let prev=null;
+    const flushPrev=async()=>{if(!prev)return;const p=prev;prev=null;await p.p;p.vf.close();await DESK.write(deskJob,bufs[p.i%2]);};
+    for(let i=0;i<N;i++){
+      if(expCancelled)break;const t=i/fps;layout();FAST.clear();
+      const c=clipAt(t);if(c&&c.type==='video'){const m=media[c.mediaId];FAST.set('c:'+c.mediaId,await timeout((await getSrc('c:'+c.mediaId,m)).frameAt(clamp(c.in+(t-c._start)*c.speed,0,m.duration)),60000,'afkodningen af '+m.name));}
+      for(const o of S.overlays)if(o.kind==='video'&&!o.hidden&&t>=o.start&&t<o.start+o.dur){const m=media[o.mediaId];FAST.set('o:'+o.id,await timeout((await getSrc('o:'+o.id,m)).frameAt(o.in+(t-o.start)),60000,'afkodningen af '+m.name));}
+      T=t;draw(t);
+      if(rd.mode==='vf'){const vf=new VideoFrame(canvas,{timestamp:Math.round(i*1e6/fps)});const p=vf.copyTo(bufs[i%2],rd.opt);await flushPrev();prev={i,vf,p};}
+      else{const d=mainCtx.getImageData(0,0,W,H).data;await DESK.write(deskJob,new Uint8Array(d.buffer,d.byteOffset,d.byteLength));}
+      if(i%3===0){const f=(i+1)/N,sp=t/Math.max(0.001,(performance.now()-t0)/1000);$('#expBar').style.width=(f*100).toFixed(1)+'%';$('#expTxt').textContent=`${Math.floor(f*100)}% · ${fmt(t)} af ${fmt(D)}${i>20?` · ${sp.toFixed(1).replace('.',',')}× hastighed`:''} · ${el()}`;await yieldNow();}}
+    if(!expCancelled)await flushPrev();else if(prev){try{prev.vf.close();}catch(e){}prev=null;}
+  }finally{for(const s of srcs.values())try{s.close();}catch(e){}FAST=null;}
+  if(expCancelled){DESK.kill(deskJob);deskJob=null;DESK.removeFile(outPath);deskOut=null;DESK.removeFile(deskWav);deskWav=null;exporting=false;setRes(PREVIEW_RES);T=0;hideModal();logErr('Eksport afbrudt',`under: ${stage||'billederne'} (efter ${el()})`);toast('Eksport afbrudt');refreshAll();return;}
+  beat('Afslutter filen');const r=await DESK.finish(deskJob);deskJob=null;DESK.removeFile(deskWav);deskWav=null;
+  if(r.code!==0){const tail=r.log.trim().split('\n').slice(-6).join('\n');throw new Error(`FFmpeg stoppede med kode ${r.code}: ${tail||'ingen besked'}`);}
+  {const msg=r.log.split('\n').map(l=>l.trim()).filter(l=>l&&!/Guessed Channel Layout|x265 \[info\]|^encoded \d+ frames/i.test(l));if(msg.length)logErr('FFmpeg-besked',msg.slice(-4).join(' | '));}
+  exporting=false;setRes(PREVIEW_RES);T=0;deskOut=null;deskLast=outPath;
+  const secs=(performance.now()-t0)/1000,size=DESK.fileSize(outPath);lastFastInfo={desk:E.name,size:W+'x'+H,secs:+secs.toFixed(1),speed:+(D/secs).toFixed(2)};
+  const v=$('#expVideo');if(v.src&&v.src.startsWith('blob:'))URL.revokeObjectURL(v.src);v.src=DESK.fileUrl(outPath)+'?t='+Date.now();
+  $('#expInfo').textContent=`MP4 · ${W}×${H} · ${(size/1048576).toFixed(1)} MB · ${E.name} · lavet på ${secs<60?secs.toFixed(0)+' sek':fmt(secs)+' min'} (${(D/secs).toFixed(1).replace('.',',')}× hastighed)`;
+  const n=$('#expNote');n.classList.remove('warn');n.innerHTML=`✓ Gemt i <b>${esc(outPath)}</b>${note?'<br>'+esc(note):''}`;n.classList.remove('hidden');
+  $('#expSave').textContent='📂 Vis i mappe';showExp('done');refreshAll();}
+
 /* ---------------- misc wiring ---------------- */
 $('#fmtSel').innerHTML=Object.entries(FORMATS).map(([k,f])=>`<option value="${k}">${f.label}</option>`).join('');
 $('#fmtSel').onchange=e=>{S.format=e.target.value;if(S.format==='custom'){sel=null;}commit();if(S.format==='custom')setTimeout(()=>{const i=$('#props input[type=number]');if(i)i.focus();},50);};
@@ -1468,6 +1575,8 @@ $('#toast').onclick=()=>{const t=$('#toast');if(t.classList.contains('err')){t.c
 $('#errB').onclick=showErrLog;$('#errClose').onclick=()=>$('#errModal').classList.add('hidden');
 $('#errClear').onclick=()=>{ERRLOG.length=0;$('#errB').classList.add('hidden');$('#errModal').classList.add('hidden');};
 $('#errCopy').onclick=async()=>{const ta=$('#errTxt');try{await navigator.clipboard.writeText(ta.value);toast('Fejlloggen er kopieret – indsæt den i chatten');}catch(e){ta.focus();ta.select();try{document.execCommand('copy');toast('Fejlloggen er kopieret – indsæt den i chatten');}catch(x){toast('Markér teksten og tryk Ctrl+C for at kopiere',false);}}};
+$('#expQ').addEventListener('change',()=>{if(DESK)deskMethodText();});$('#expCodec').onchange=deskMethodText;
+if(DESK){$('#gpuChip').classList.remove('hidden');deskChip();}
 restoreProject();
 </script>
 </body>
